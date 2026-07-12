@@ -30,9 +30,10 @@ import kotlinx.coroutines.launch
  * today's ledger via [EconomyRepository]. Shows a low-priority persistent notification with the
  * remaining wagerable minutes for whichever monitored app is currently in the foreground.
  *
- * This service only *tracks*; it does not block/enforce anything (that's Phase 3's
- * AccessibilityService + overlay). It degrades gracefully — and tells the user via notification —
- * when Usage Access hasn't been granted.
+ * This service only *tracks*; blocking/enforcement lives in
+ * [com.ayaan.gamblingmytime.enforcement.EnforcementAccessibilityService]. It degrades gracefully —
+ * and tells the user via notification — when Usage Access hasn't been granted, and posts a
+ * high-priority nag if any enforcement permission gets revoked after onboarding.
  */
 class UsageTrackingService : Service() {
 
@@ -44,6 +45,7 @@ class UsageTrackingService : Service() {
 
     private var lastForegroundPackage: String? = null
     private var lastPollAtMillis: Long = 0L
+    private var enforcementNagPosted = false
 
     override fun onCreate() {
         super.onCreate()
@@ -85,6 +87,7 @@ class UsageTrackingService : Service() {
     }
 
     private suspend fun poll() {
+        checkEnforcementPermissions()
         if (!PermissionChecker.hasUsageAccess(applicationContext)) {
             updateNotification(TrackingNotifications.permissionMissing(applicationContext))
             lastPollAtMillis = System.currentTimeMillis()
@@ -131,6 +134,35 @@ class UsageTrackingService : Service() {
                 "${state.appName}: ${state.remainingMinutes} min left"
             )
         }
+
+    /**
+     * Nags (once, high priority) if any enforcement permission has been revoked after the fact —
+     * e.g. the user quietly disabling the Accessibility service to sneak past a block. Clears the
+     * nag automatically when everything is granted again.
+     */
+    private fun checkEnforcementPermissions() {
+        val context = applicationContext
+        val missing = buildList {
+            if (!PermissionChecker.hasUsageAccess(context)) add("Usage Access")
+            if (!PermissionChecker.hasAccessibilityServiceEnabled(context)) add("Accessibility service")
+            if (!PermissionChecker.hasOverlayPermission(context)) add("Display over other apps")
+            if (!PermissionChecker.hasNotificationPermission(context)) add("Notifications")
+            if (!PermissionChecker.isIgnoringBatteryOptimizations(context)) add("Battery exemption")
+        }
+        val manager = ContextCompat.getSystemService(context, android.app.NotificationManager::class.java) ?: return
+        if (missing.isEmpty()) {
+            if (enforcementNagPosted) {
+                manager.cancel(TrackingNotifications.ENFORCEMENT_NAG_NOTIFICATION_ID)
+                enforcementNagPosted = false
+            }
+        } else if (!enforcementNagPosted) {
+            manager.notify(
+                TrackingNotifications.ENFORCEMENT_NAG_NOTIFICATION_ID,
+                TrackingNotifications.enforcementDisabled(context, missing)
+            )
+            enforcementNagPosted = true
+        }
+    }
 
     private fun updateNotification(notification: android.app.Notification) {
         val manager = ContextCompat.getSystemService(applicationContext, android.app.NotificationManager::class.java)

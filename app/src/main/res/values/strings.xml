@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">GamblingMyTime</string>
+    <string name="accessibility_service_description">Watches which app is in the foreground so GamblingMyTime can instantly show a blocking screen when a monitored app runs out of time or busts. It never reads on-screen content.</string>
 </resources>

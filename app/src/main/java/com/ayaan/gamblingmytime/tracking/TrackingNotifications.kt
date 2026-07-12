@@ -14,7 +14,9 @@ import com.ayaan.gamblingmytime.R
 object TrackingNotifications {
 
     const val CHANNEL_ID = "usage_tracking"
+    const val ALERT_CHANNEL_ID = "enforcement_alerts"
     const val NOTIFICATION_ID = 1001
+    const val ENFORCEMENT_NAG_NOTIFICATION_ID = 1002
 
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -28,6 +30,14 @@ object TrackingNotifications {
             setShowBadge(false)
         }
         manager.createNotificationChannel(channel)
+        val alertChannel = NotificationChannel(
+            ALERT_CHANNEL_ID,
+            "Enforcement alerts",
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = "Warnings when a permission needed to enforce your limits is revoked"
+        }
+        manager.createNotificationChannel(alertChannel)
     }
 
     private fun contentIntent(context: Context): PendingIntent {
@@ -61,4 +71,25 @@ object TrackingNotifications {
         .setPriority(NotificationCompat.PRIORITY_DEFAULT)
         .setContentIntent(contentIntent(context))
         .build()
+
+    /**
+     * High-priority nag posted by [UsageTrackingService] when a permission the enforcement
+     * pipeline needs (e.g. the Accessibility service) gets revoked after onboarding. Tapping it
+     * opens MainActivity, which lands on the Onboarding checklist while anything is missing.
+     */
+    fun enforcementDisabled(context: Context, missing: List<String>) =
+        NotificationCompat.Builder(context, ALERT_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setContentTitle("Enforcement is disabled!")
+            .setContentText("Missing: ${missing.joinToString(", ")}. Your limits aren't being enforced — tap to fix.")
+            .setStyle(
+                NotificationCompat.BigTextStyle().bigText(
+                    "Missing: ${missing.joinToString(", ")}. Your screen-time limits aren't being enforced right now — tap to fix."
+                )
+            )
+            .setOnlyAlertOnce(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setContentIntent(contentIntent(context))
+            .setAutoCancel(true)
+            .build()
 }

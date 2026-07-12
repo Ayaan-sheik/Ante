@@ -1,19 +1,26 @@
 package com.ayaan.gamblingmytime.tracking
 
 import android.app.AppOpsManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.os.Process
 import android.provider.Settings
+import android.text.TextUtils
 import androidx.core.content.ContextCompat
+import com.ayaan.gamblingmytime.enforcement.EnforcementAccessibilityService
 
 /**
- * Small helper around the two OS permissions [UsageTrackingService] needs: Usage Access
- * (a special app op, not a runtime permission) and, on API 33+, POST_NOTIFICATIONS for the
- * persistent tracking notification. Full onboarding UX for requesting these lands in Phase 3 —
- * this is just the check + "open the right settings screen" plumbing.
+ * Helper around every OS permission/setting the enforcement pipeline needs: Usage Access and
+ * Accessibility-service enablement (both special app ops/settings, not runtime permissions),
+ * "display over other apps" (fallback overlay path), POST_NOTIFICATIONS (API 33+), and the
+ * battery-optimization exemption (so the tracking service isn't doze-throttled). [OnboardingScreen]
+ * in ui/screens drives the user through granting all of these; [UsageTrackingService] also nags
+ * via notification if enforcement permissions get revoked after being granted.
  */
 object PermissionChecker {
 
@@ -46,9 +53,41 @@ object PermissionChecker {
         ) == PackageManager.PERMISSION_GRANTED
     }
 
-    /** True once both permissions the tracking service needs are in place. */
+    /** True once both permissions the tracking service (on its own) needs are in place. */
     fun hasAllRequiredPermissions(context: Context): Boolean =
         hasUsageAccess(context) && hasNotificationPermission(context)
+
+    /** Whether [EnforcementAccessibilityService] is enabled in system Accessibility settings. */
+    fun hasAccessibilityServiceEnabled(context: Context): Boolean {
+        val expected = ComponentName(context, EnforcementAccessibilityService::class.java).flattenToString()
+        val enabledServices = Settings.Secure.getString(
+            context.contentResolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+        ) ?: return false
+        val splitter = TextUtils.SimpleStringSplitter(':')
+        splitter.setString(enabledServices)
+        while (splitter.hasNext()) {
+            if (splitter.next().equals(expected, ignoreCase = true)) return true
+        }
+        return false
+    }
+
+    /** "Display over other apps" — the fallback overlay path; the accessibility overlay is primary. */
+    fun hasOverlayPermission(context: Context): Boolean = Settings.canDrawOverlays(context)
+
+    /** Whether this app is exempt from Doze/App Standby battery optimization. */
+    fun isIgnoringBatteryOptimizations(context: Context): Boolean {
+        val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return false
+        return powerManager.isIgnoringBatteryOptimizations(context.packageName)
+    }
+
+    /** True once every permission the full enforcement pipeline (tracking + blocking) needs is granted. */
+    fun hasAllEnforcementPermissions(context: Context): Boolean =
+        hasUsageAccess(context) &&
+            hasAccessibilityServiceEnabled(context) &&
+            hasOverlayPermission(context) &&
+            hasNotificationPermission(context) &&
+            isIgnoringBatteryOptimizations(context)
 
     /**
      * Intent that opens the system Usage Access settings list. OEM behavior around deep-linking
@@ -56,4 +95,19 @@ object PermissionChecker {
      * safe on every device — rather than risking an ActivityNotFoundException on a scoped intent.
      */
     fun usageAccessSettingsIntent(): Intent = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
+
+    /** Intent that opens the system Accessibility settings list (same "general list" reasoning as above). */
+    fun accessibilitySettingsIntent(): Intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+
+    /** Intent that opens this app's "display over other apps" settings screen. */
+    fun overlayPermissionIntent(context: Context): Intent = Intent(
+        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+        Uri.parse("package:${context.packageName}")
+    )
+
+    /** Intent that opens the system dialog to request battery-optimization exemption for this app. */
+    fun batteryOptimizationIntent(context: Context): Intent = Intent(
+        Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+        Uri.parse("package:${context.packageName}")
+    )
 }
