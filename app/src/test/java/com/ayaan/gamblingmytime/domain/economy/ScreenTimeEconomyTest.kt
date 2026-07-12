@@ -210,6 +210,73 @@ class ScreenTimeEconomyTest {
         assertFalse(state.isBusted)
     }
 
+    // --- winnings cap clamping -----------------------------------------------------
+
+    @Test
+    fun `win under the cap is applied in full`() {
+        // dailyLimit 30, cap multiplier 3 => cap 90. Currently at 30 (no prior wins/losses), win 20 -> 50, under cap.
+        val application = ScreenTimeEconomy.applyWagerResultWithCap(
+            ledger(), dailyLimitMinutes = 30, outcomeMinutes = 20, winningsCapMultiplier = 3.0
+        )
+        assertEquals(20, application.appliedOutcomeMinutes)
+        assertFalse(application.clamped)
+        assertEquals(20, application.ledger.wonMinutes)
+    }
+
+    @Test
+    fun `win that would exceed the cap is clamped to the remaining headroom`() {
+        // cap = 30*3 = 90. Already won 70 (bankroll 100)... wait bankroll = 30+70 = 100 > cap already;
+        // use a case where prior bankroll is under cap and the new win would push over it.
+        val existing = ledger(wonMinutes = 55) // bankroll = 30 + 55 = 85, cap = 90, headroom = 5
+        val application = ScreenTimeEconomy.applyWagerResultWithCap(
+            existing, dailyLimitMinutes = 30, outcomeMinutes = 20, winningsCapMultiplier = 3.0
+        )
+        assertEquals(5, application.appliedOutcomeMinutes)
+        assertTrue(application.clamped)
+        assertEquals(60, application.ledger.wonMinutes) // 55 + 5
+    }
+
+    @Test
+    fun `win is fully zeroed once bankroll already sits at or above the cap`() {
+        val existing = ledger(wonMinutes = 60) // bankroll = 90 == cap
+        val application = ScreenTimeEconomy.applyWagerResultWithCap(
+            existing, dailyLimitMinutes = 30, outcomeMinutes = 10, winningsCapMultiplier = 3.0
+        )
+        assertEquals(0, application.appliedOutcomeMinutes)
+        assertTrue(application.clamped)
+    }
+
+    @Test
+    fun `losses are never clamped by the winnings cap`() {
+        val existing = ledger(wonMinutes = 60)
+        val application = ScreenTimeEconomy.applyWagerResultWithCap(
+            existing, dailyLimitMinutes = 30, outcomeMinutes = -15, winningsCapMultiplier = 3.0
+        )
+        assertEquals(-15, application.appliedOutcomeMinutes)
+        assertFalse(application.clamped)
+        assertEquals(15, application.ledger.lostMinutes)
+    }
+
+    @Test
+    fun `push is never clamped`() {
+        val existing = ledger(wonMinutes = 60)
+        val application = ScreenTimeEconomy.applyWagerResultWithCap(
+            existing, dailyLimitMinutes = 30, outcomeMinutes = 0, winningsCapMultiplier = 3.0
+        )
+        assertEquals(0, application.appliedOutcomeMinutes)
+        assertFalse(application.clamped)
+    }
+
+    @Test
+    fun `higher cap multiplier allows a larger bankroll before clamping kicks in`() {
+        val existing = ledger(wonMinutes = 60) // bankroll 90
+        val application = ScreenTimeEconomy.applyWagerResultWithCap(
+            existing, dailyLimitMinutes = 30, outcomeMinutes = 20, winningsCapMultiplier = 5.0 // cap 150
+        )
+        assertEquals(20, application.appliedOutcomeMinutes)
+        assertFalse(application.clamped)
+    }
+
     private fun ledger(
         usedSeconds: Long = 0,
         wonMinutes: Int = 0,

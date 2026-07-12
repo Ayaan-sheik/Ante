@@ -111,6 +111,49 @@ adb shell settings put secure enabled_accessibility_services \
 adb shell settings put secure accessibility_enabled 1
 ```
 
-Not yet built: the casino games themselves (Phase 4). `EconomyRepository.applyWagerResult` /
-`.markBusted` exist and are unit-testable via the domain layer but have no caller yet —
-CasinoLobby is still a placeholder screen (the low-time overlay banner already deep-links to it).
+Phase 4 (casino games) added:
+- `games/`: pure-Kotlin, injectable-`Random` engines, no Android deps.
+  - `Cards.kt`: 52-card deck build/shuffle + `bestHandValue`/`isSoft`/`isBust`/`isBlackjack` (aces
+    soften from 11 down to 1 one at a time).
+  - `BlackjackEngine.kt`: single deck, no splits, dealer stands on all 17s (hard and soft),
+    blackjack pays 3:2 rounded up (`ceil`) in the player's favor, double-down requires bankroll
+    >= 2x wager. Rules are split into a pure, directly-testable `BlackjackRules` object
+    (`resolveNaturals`/`playDealer`/`resolveShowdown`/`outcomeFor`) so tests don't need to
+    reverse-engineer a shuffle seed to script a scenario; `BlackjackEngine` just wires those rules
+    to a real shuffled deck.
+  - `CoinFlipEngine.kt`: true 50/50 (`Random.nextBoolean`) ladder — win doubles the pot and stays
+    active (`ride`/`cashOut` available), one loss zeroes it. `outcomeMinutes` is always net vs. the
+    *original* wager, not the pot.
+  - `RouletteEngine.kt` / `Roulette` object: European single-zero wheel (`Random.nextInt(37)`).
+    One bet per spin: color (1:1), odd/even (1:1), dozen (2:1), straight number incl. 0 (35:1).
+    Zero loses every outside bet (color/parity/dozen).
+- Winnings cap ("table limit"): `ScreenTimeEconomy.applyWagerResultWithCap` (pure, unit-tested)
+  clamps a win so `dailyLimit + wonMinutes - lostMinutes` never exceeds
+  `SettingsStore.winningsCapMultiplier * dailyLimit`; losses/pushes are never clamped.
+  `EconomyRepository.applyWagerResult` now reads the cap multiplier, applies it, persists the
+  *post-clamp* outcome to both the ledger and `WagerHistory`, and returns a `WagerOutcome`
+  (applied outcome, whether it was clamped, whether it busted the app) for the calling screen.
+  `EconomyRepository` now takes a required `SettingsStore` constructor param.
+- `ui/screens/CasinoLobbyScreen`: app-picker cards (name + remaining minutes; busted apps greyed
+  out with "You went bust. See you tomorrow.") feeding a game picker; empty state when no app has
+  wagerable minutes. Takes an optional preselected package (nav arg `casino_lobby?pkg={pkg}`) so
+  the low-time overlay banner's "Feeling lucky?" button lands with the right app already chosen —
+  `MainActivity.EXTRA_NAVIGATE_PACKAGE` carries the package name alongside the existing
+  `EXTRA_NAVIGATE_TO` route extra.
+- One screen + ViewModel per game (`BlackjackScreen`/`CoinFlipScreen`/`RouletteScreen`, routes
+  `blackjack/{pkg}` etc.), all sharing `ui/components/WagerSelector` (slider + 1/5/10/ALL-IN chips,
+  bounded by live `remainingMinutes`) and `ui/components/BustInterstitial` (full-screen "YOU WENT
+  BUST" shown whenever a settled wager's `WagerOutcome.busted` is true, routing back to Dashboard).
+  Each ViewModel calls `EconomyRepository.applyWagerResult` on settle and surfaces a "Table limit
+  reached" message when `WagerOutcome.clamped` is true.
+- `ui/screens/WagerHistoryScreen` (reachable from a Dashboard button): today's won/lost totals plus
+  a full reverse-chronological wager list, backed by `EconomyRepository.observeWagerHistory()` /
+  `.observeTodayWagerHistory()` (joins `WagerHistory` with `MonitoredApp` for display names).
+- Tests: `app/src/test/.../games/{BlackjackEngineTest,CoinFlipEngineTest,RouletteEngineTest}.kt`
+  plus winnings-cap cases added to `ScreenTimeEconomyTest.kt` (73 unit tests total across the
+  module). Blackjack tests exercise `BlackjackRules` directly with hand-crafted `Card` lists rather
+  than scripting a shuffle; coin flip/roulette tests use a seeded/fixed `Random` for determinism
+  and fairness checks.
+
+Not yet built (Phase 5): haptics, taunting notifications, stats/insights, uninstall friction,
+custom app icon/branding polish.

@@ -50,4 +50,38 @@ object ScreenTimeEconomy {
         val remaining = maxOf(0, dailyLimitMinutes + ledger.wonMinutes - ledger.lostMinutes - ledger.usedMinutes)
         return if (remaining <= 0) ledger.copy(busted = true) else ledger
     }
+
+    /** Result of applying a wager once the winnings cap has been considered. */
+    data class WagerApplication(
+        val ledger: DailyLedger,
+        /** The outcome actually applied, after clamping a win against the table limit. */
+        val appliedOutcomeMinutes: Int,
+        /** True if a win had to be reduced (or zeroed) to respect the winnings cap. */
+        val clamped: Boolean
+    )
+
+    /**
+     * Applies a casino wager outcome, enforcing that today's total bankroll (dailyLimit + won -
+     * lost, i.e. before subtracting usage) never exceeds [winningsCapMultiplier] * dailyLimit.
+     * Losses (and pushes) are never clamped — only wins can be capped ("table limit").
+     */
+    fun applyWagerResultWithCap(
+        ledger: DailyLedger,
+        dailyLimitMinutes: Int,
+        outcomeMinutes: Int,
+        winningsCapMultiplier: Double
+    ): WagerApplication {
+        if (outcomeMinutes <= 0) {
+            return WagerApplication(applyWagerResult(ledger, outcomeMinutes), outcomeMinutes, clamped = false)
+        }
+        val cap = (dailyLimitMinutes * winningsCapMultiplier).toInt()
+        val currentBankroll = dailyLimitMinutes + ledger.wonMinutes - ledger.lostMinutes
+        val allowed = (cap - currentBankroll).coerceAtLeast(0)
+        val applied = minOf(outcomeMinutes, allowed)
+        return WagerApplication(
+            ledger = applyWagerResult(ledger, applied),
+            appliedOutcomeMinutes = applied,
+            clamped = applied < outcomeMinutes
+        )
+    }
 }

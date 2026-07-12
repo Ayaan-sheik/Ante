@@ -44,7 +44,8 @@ object AppContainer {
                     economyRepository = EconomyRepository(
                         monitoredAppDao = db.monitoredAppDao(),
                         dailyLedgerDao = db.dailyLedgerDao(),
-                        wagerHistoryDao = db.wagerHistoryDao()
+                        wagerHistoryDao = db.wagerHistoryDao(),
+                        settingsStore = settingsStore!!
                     )
                 }
             }

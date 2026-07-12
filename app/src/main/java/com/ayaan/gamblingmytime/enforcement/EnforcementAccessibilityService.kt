@@ -275,7 +275,8 @@ class EnforcementAccessibilityService : AccessibilityService() {
             setOnClickListener {
                 val intent = Intent(this@EnforcementAccessibilityService, MainActivity::class.java).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    putExtra(MainActivity.EXTRA_NAVIGATE_TO, Destination.CasinoLobby.route)
+                    putExtra(MainActivity.EXTRA_NAVIGATE_TO, Destination.CasinoLobby.BASE_ROUTE)
+                    putExtra(MainActivity.EXTRA_NAVIGATE_PACKAGE, trackedPackage)
                 }
                 startActivity(intent)
             }

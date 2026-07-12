@@ -47,10 +47,15 @@ class MainActivity : ComponentActivity() {
             Destination.Onboarding.route
         }
         val deepLinkRoute = intent?.getStringExtra(EXTRA_NAVIGATE_TO)
+        val deepLinkPackage = intent?.getStringExtra(EXTRA_NAVIGATE_PACKAGE)
         setContent {
             GamblingMyTimeTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    GamblingMyTimeApp(startDestination = startDestination, deepLinkRoute = deepLinkRoute)
+                    GamblingMyTimeApp(
+                        startDestination = startDestination,
+                        deepLinkRoute = deepLinkRoute,
+                        deepLinkPackage = deepLinkPackage
+                    )
                 }
             }
         }
@@ -60,20 +65,29 @@ class MainActivity : ComponentActivity() {
         /** Intent extra naming a [Destination] route to navigate to on launch — e.g. the low-time
          * overlay banner's "Feeling lucky?" button deep-links to [Destination.CasinoLobby]. */
         const val EXTRA_NAVIGATE_TO = "com.ayaan.gamblingmytime.NAVIGATE_TO"
+        /** Optional companion extra: the monitored app package to preselect when [EXTRA_NAVIGATE_TO]
+         * targets [Destination.CasinoLobby] (set by the low-time overlay banner). */
+        const val EXTRA_NAVIGATE_PACKAGE = "com.ayaan.gamblingmytime.NAVIGATE_PACKAGE"
     }
 }
 
 @Composable
 fun GamblingMyTimeApp(
     startDestination: String = Destination.Dashboard.route,
-    deepLinkRoute: String? = null
+    deepLinkRoute: String? = null,
+    deepLinkPackage: String? = null
 ) {
     val navController = rememberNavController()
 
-    LaunchedEffect(deepLinkRoute) {
+    LaunchedEffect(deepLinkRoute, deepLinkPackage) {
         // Honor the deep link unless we're mid-onboarding — permissions come first.
         if (deepLinkRoute != null && startDestination != Destination.Onboarding.route) {
-            navController.navigate(deepLinkRoute) { launchSingleTop = true }
+            val resolvedRoute = if (deepLinkRoute == Destination.CasinoLobby.BASE_ROUTE) {
+                Destination.CasinoLobby.routeFor(deepLinkPackage)
+            } else {
+                deepLinkRoute
+            }
+            navController.navigate(resolvedRoute) { launchSingleTop = true }
         }
     }
 

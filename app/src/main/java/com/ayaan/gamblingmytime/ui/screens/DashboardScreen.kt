@@ -32,6 +32,7 @@ fun DashboardScreen(
     onNavigateToApps: () -> Unit,
     onNavigateToCasino: () -> Unit,
     onNavigateToBlocked: () -> Unit,
+    onNavigateToHistory: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val viewModel: DashboardViewModel = viewModel(
@@ -80,6 +81,9 @@ fun DashboardScreen(
                 Button(onClick = onNavigateToCasino, modifier = Modifier.weight(1f)) {
                     Text("Casino Lobby")
                 }
+            }
+            Button(onClick = onNavigateToHistory, modifier = Modifier.fillMaxWidth()) {
+                Text("Wager History")
             }
         }
     }
