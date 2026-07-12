@@ -11,7 +11,7 @@ import com.ayaan.gamblingmytime.data.db.entity.WagerHistory
 
 @Database(
     entities = [MonitoredApp::class, DailyLedger::class, WagerHistory::class],
-    version = 1,
+    version = 2,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {

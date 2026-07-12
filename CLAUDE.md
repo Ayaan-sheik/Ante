@@ -36,24 +36,51 @@ JAVA_HOME=/home/ayaan/.jdks/jdk-21.0.11+10 ./gradlew connectedAndroidTest  # ins
 
 ```
 app/src/main/java/com/ayaan/gamblingmytime/
-  MainActivity.kt              # Compose entry point, bottom nav shell
+  MainActivity.kt              # Compose entry point, bottom nav shell; starts tracking service + midnight alarm
   ui/theme/                    # Dark-only "casino felt" Material3 theme (green/gold/red)
   ui/nav/                      # NavHost + Destination routes
-  ui/screens/                  # Dashboard, AppPicker, CasinoLobby, Blocked placeholders
+  ui/screens/                  # Dashboard, AppPicker (+ ViewModels), CasinoLobby, Blocked
+  domain/economy/              # Pure-Kotlin economy math: EconomyState, ScreenTimeEconomy
   data/db/                     # Room: AppDatabase, entity/, dao/
-  data/settings/               # DataStore-backed SettingsStore (e.g. winnings cap multiplier)
+  data/repository/             # EconomyRepository (bridges DAOs + domain, owns "today")
+  data/settings/                # DataStore-backed SettingsStore (e.g. winnings cap multiplier)
+  tracking/                    # UsageTrackingService, PermissionChecker, boot/midnight receivers
   di/AppContainer.kt           # Manual DI singleton container (no Hilt)
 ```
 
-## Data model (Room, v1 schema)
+## Data model (Room, v2 schema)
 
 - `MonitoredApp(packageName PK, appName, dailyLimitMinutes)` — apps under a screen-time budget.
-- `DailyLedger(id, packageName, epochDay, usedMinutes, wonMinutes, lostMinutes, busted)` — per-app/per-day accounting.
+- `DailyLedger(id, packageName, epochDay, usedSeconds, wonMinutes, lostMinutes, busted)` — per-app/per-day
+  accounting. `usedSeconds` (added in v2, replacing `usedMinutes`) carries sub-minute precision from the
+  tracking service's ~5s polling; `DailyLedger.usedMinutes` is a derived `get()`. DB upgrades are handled
+  with `fallbackToDestructiveMigration()` — no real migration path exists yet.
 - `WagerHistory(id, packageName, timestamp, game, wagerMinutes, outcomeMinutes)` — casino wager log.
 
 ## Phase status
 
-Phase 1 (this scaffold) only wires up the project shell, Room skeleton, DataStore settings
-holder, and placeholder Compose screens — no usage tracking, enforcement, or actual casino
-game logic yet. Those land in later phases (usage tracking, AccessibilityService-based
-enforcement/blocking overlay, and the casino games themselves).
+Phase 1 wired up the project shell, Room skeleton, DataStore settings holder, and placeholder
+Compose screens.
+
+Phase 2 (usage tracking & screen-time economy) added:
+- `domain/economy/ScreenTimeEconomy` + `EconomyState`: pure Kotlin bankroll math (remaining =
+  limit + won − lost − used, floored at zero; busted/canWager; day-rollover via epochDay), unit
+  tested in `app/src/test/.../domain/economy/ScreenTimeEconomyTest.kt`.
+- `data/repository/EconomyRepository`: Flow-based per-app state for "today", usage accrual,
+  wager result application (ready for Phase 4), busted marking. Injectable `java.time.Clock`.
+- `tracking/UsageTrackingService`: foreground service (type `specialUse`), polls
+  `UsageStatsManager` every ~5s via `UsageEvents`, accrues elapsed foreground time for monitored
+  apps, shows a persistent low-priority notification. Falls back to a "grant Usage Access"
+  notification when `tracking/PermissionChecker.hasUsageAccess()` is false. Started from
+  `MainActivity.onCreate` and `tracking/BootCompletedReceiver` (BOOT_COMPLETED).
+  `tracking/MidnightAlarmScheduler` + `MidnightResetReceiver` re-arm an inexact `AlarmManager`
+  alarm at local midnight purely to nudge the notification/UI promptly at rollover — the ledger's
+  `epochDay` keying is what actually makes a new day start with a fresh bankroll.
+- App Picker screen lists launchable apps via `<queries>` (no `QUERY_ALL_PACKAGES`), with search
+  and a 5–240-minute (5-min step) limit picker; Dashboard shows live progress bars, remaining
+  minutes, and a "BUSTED — back tomorrow" state, both backed by `ViewModel`s reading
+  `EconomyRepository` Flows.
+
+Not yet built: enforcement (nothing currently blocks a busted app from being used — see Phase 3),
+and the casino games themselves (Phase 4). `EconomyRepository.applyWagerResult` /
+`.markBusted` exist and are unit-testable via the domain layer but have no caller yet.

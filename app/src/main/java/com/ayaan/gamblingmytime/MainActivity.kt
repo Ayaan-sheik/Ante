@@ -23,6 +23,8 @@ import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.ayaan.gamblingmytime.di.AppContainer
+import com.ayaan.gamblingmytime.tracking.MidnightAlarmScheduler
+import com.ayaan.gamblingmytime.tracking.UsageTrackingService
 import com.ayaan.gamblingmytime.ui.nav.Destination
 import com.ayaan.gamblingmytime.ui.nav.GamblingMyTimeNavHost
 import com.ayaan.gamblingmytime.ui.nav.bottomBarDestinations
@@ -32,6 +34,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AppContainer.init(applicationContext)
+        // Usage Access / notification permission checks happen inside the service itself
+        // (it degrades to a "grant permission" notification); full onboarding is Phase 3.
+        UsageTrackingService.start(applicationContext)
+        MidnightAlarmScheduler.scheduleNext(applicationContext)
         enableEdgeToEdge()
         setContent {
             GamblingMyTimeTheme {

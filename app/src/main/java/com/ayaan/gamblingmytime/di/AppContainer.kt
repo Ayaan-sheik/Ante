@@ -3,6 +3,7 @@ package com.ayaan.gamblingmytime.di
 import android.content.Context
 import androidx.room.Room
 import com.ayaan.gamblingmytime.data.db.AppDatabase
+import com.ayaan.gamblingmytime.data.repository.EconomyRepository
 import com.ayaan.gamblingmytime.data.settings.SettingsStore
 
 /**
@@ -17,6 +18,9 @@ object AppContainer {
     @Volatile
     private var settingsStore: SettingsStore? = null
 
+    @Volatile
+    private var economyRepository: EconomyRepository? = null
+
     fun init(context: Context) {
         val appContext = context.applicationContext
         if (database == null) {
@@ -26,10 +30,22 @@ object AppContainer {
                         appContext,
                         AppDatabase::class.java,
                         AppDatabase.DATABASE_NAME
-                    ).build()
+                    )
+                        // Phase 2 introduced usedSeconds on DailyLedger (v1 -> v2). No user
+                        // data is precious enough yet to warrant a real migration path.
+                        .fallbackToDestructiveMigration()
+                        .build()
                 }
                 if (settingsStore == null) {
                     settingsStore = SettingsStore(appContext)
+                }
+                if (economyRepository == null) {
+                    val db = database!!
+                    economyRepository = EconomyRepository(
+                        monitoredAppDao = db.monitoredAppDao(),
+                        dailyLedgerDao = db.dailyLedgerDao(),
+                        wagerHistoryDao = db.wagerHistoryDao()
+                    )
                 }
             }
         }
@@ -40,4 +56,7 @@ object AppContainer {
 
     fun settingsStore(): SettingsStore =
         settingsStore ?: error("AppContainer.init(context) must be called before use")
+
+    fun economyRepository(): EconomyRepository =
+        economyRepository ?: error("AppContainer.init(context) must be called before use")
 }
