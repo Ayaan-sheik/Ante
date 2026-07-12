@@ -58,7 +58,8 @@ fun RouletteScreen(
         BustInterstitial(
             appName = economyState?.appName ?: packageName,
             onBackToDashboard = onBackToDashboard,
-            modifier = modifier
+            modifier = modifier,
+            packageName = packageName
         )
         return
     }

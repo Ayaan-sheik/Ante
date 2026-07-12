@@ -14,6 +14,8 @@ import androidx.core.content.ContextCompat
 import com.ayaan.gamblingmytime.data.repository.EconomyRepository
 import com.ayaan.gamblingmytime.di.AppContainer
 import com.ayaan.gamblingmytime.domain.economy.EconomyState
+import com.ayaan.gamblingmytime.notifications.TauntTracker
+import com.ayaan.gamblingmytime.notifications.Taunts
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -53,6 +55,7 @@ class UsageTrackingService : Service() {
         repository = AppContainer.economyRepository()
         usageStatsManager = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
         TrackingNotifications.ensureChannel(applicationContext)
+        Taunts.ensureChannel(applicationContext)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -113,6 +116,7 @@ class UsageTrackingService : Service() {
 
         val notification = if (foregroundPackage != null && foregroundPackage in monitoredPackages) {
             val state = repository.observeEconomyState(foregroundPackage).first()
+            maybeTauntLowTime(foregroundPackage, state)
             updateForegroundNotification(state)
         } else {
             TrackingNotifications.tracking(
@@ -121,6 +125,16 @@ class UsageTrackingService : Service() {
             )
         }
         updateNotification(notification)
+    }
+
+    /** Posts a taunting notification the first time an app crosses into the low-time window on a
+     * given day (see [TauntTracker]); the accessibility overlay banner already nags visually, this
+     * is the "even when you're not in the app" companion. */
+    private fun maybeTauntLowTime(packageName: String, state: EconomyState?) {
+        if (state == null || state.isBusted || state.remainingMinutes <= 0) return
+        if (state.remainingMinutes > LOW_TIME_TAUNT_THRESHOLD_MINUTES) return
+        if (!TauntTracker.markLowTimeTauntedIfNeeded(applicationContext, packageName)) return
+        Taunts.postLowTime(applicationContext, packageName, state.appName, state.remainingMinutes)
     }
 
     private fun updateForegroundNotification(state: EconomyState?) =
@@ -198,6 +212,7 @@ class UsageTrackingService : Service() {
     companion object {
         private const val TAG = "UsageTrackingService"
         private const val POLL_INTERVAL_MS = 5_000L
+        private const val LOW_TIME_TAUNT_THRESHOLD_MINUTES = 5
 
         fun start(context: Context) {
             val intent = Intent(context, UsageTrackingService::class.java)

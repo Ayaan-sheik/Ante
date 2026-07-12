@@ -9,13 +9,19 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -27,12 +33,15 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ayaan.gamblingmytime.di.AppContainer
 import com.ayaan.gamblingmytime.domain.economy.EconomyState
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DashboardScreen(
     onNavigateToApps: () -> Unit,
     onNavigateToCasino: () -> Unit,
     onNavigateToBlocked: () -> Unit,
     onNavigateToHistory: () -> Unit = {},
+    onNavigateToStats: () -> Unit = {},
+    onNavigateToSettings: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val viewModel: DashboardViewModel = viewModel(
@@ -40,7 +49,19 @@ fun DashboardScreen(
     )
     val economyStates by viewModel.economyStates.collectAsState()
 
-    Scaffold(modifier = modifier) { padding: PaddingValues ->
+    Scaffold(
+        modifier = modifier,
+        topBar = {
+            TopAppBar(
+                title = { Text("GamblingMyTime") },
+                actions = {
+                    IconButton(onClick = onNavigateToSettings) {
+                        Icon(Icons.Filled.Settings, contentDescription = "Settings")
+                    }
+                }
+            )
+        }
+    ) { padding: PaddingValues ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -48,7 +69,6 @@ fun DashboardScreen(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(text = "GamblingMyTime", style = MaterialTheme.typography.headlineMedium)
             Text(
                 text = "Wager your remaining screen time to win more.",
                 style = MaterialTheme.typography.bodyMedium
@@ -81,6 +101,9 @@ fun DashboardScreen(
                 Button(onClick = onNavigateToCasino, modifier = Modifier.weight(1f)) {
                     Text("Casino Lobby")
                 }
+            }
+            Button(onClick = onNavigateToStats, modifier = Modifier.fillMaxWidth()) {
+                Text("Stats")
             }
             Button(onClick = onNavigateToHistory, modifier = Modifier.fillMaxWidth()) {
                 Text("Wager History")

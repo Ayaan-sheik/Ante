@@ -7,12 +7,15 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.ayaan.gamblingmytime.data.repository.EconomyRepository
+import com.ayaan.gamblingmytime.di.AppContainer
 import com.ayaan.gamblingmytime.domain.economy.EconomyState
+import com.ayaan.gamblingmytime.feedback.GameFeedback
 import com.ayaan.gamblingmytime.games.CoinFlipEngine
 import com.ayaan.gamblingmytime.games.CoinFlipState
 import com.ayaan.gamblingmytime.games.CoinSide
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -43,6 +46,7 @@ class CoinFlipViewModel(
         if (max <= 0) return
         val wager = wagerMinutes.coerceIn(1, max)
         tableLimitMessage = null
+        tick()
         val state = engine.startFlip(wager, pick)
         flipState = state
         if (!state.active) settle(state)
@@ -51,6 +55,7 @@ class CoinFlipViewModel(
     fun ride(pick: CoinSide) {
         val current = flipState ?: return
         if (!current.active) return
+        tick()
         val state = engine.ride(current, pick)
         flipState = state
         if (!state.active) settle(state)
@@ -74,7 +79,27 @@ class CoinFlipViewModel(
         viewModelScope.launch {
             val result = repository.applyWagerResult(packageName, GAME_NAME, state.initialWagerMinutes, outcome)
             tableLimitMessage = if (result.clamped) "Table limit reached — winnings capped." else null
-            if (result.busted) bustedOut = true
+            if (result.busted) {
+                bustedOut = true
+            } else {
+                playOutcomeFeedback(result.appliedOutcomeMinutes)
+            }
+        }
+    }
+
+    /** Fires the win/loss haptic+tone; bust has its own feedback in BustInterstitial. */
+    private suspend fun playOutcomeFeedback(outcomeMinutes: Int) {
+        val enabled = AppContainer.settingsStore().soundHapticsEnabled.first()
+        val context = AppContainer.appContext()
+        when {
+            outcomeMinutes > 0 -> GameFeedback.win(context, enabled)
+            outcomeMinutes < 0 -> GameFeedback.loss(context, enabled)
+        }
+    }
+
+    private fun tick() {
+        viewModelScope.launch {
+            GameFeedback.tick(AppContainer.appContext(), AppContainer.settingsStore().soundHapticsEnabled.first())
         }
     }
 

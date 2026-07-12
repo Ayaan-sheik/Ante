@@ -7,12 +7,15 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.ayaan.gamblingmytime.data.repository.EconomyRepository
+import com.ayaan.gamblingmytime.di.AppContainer
 import com.ayaan.gamblingmytime.domain.economy.EconomyState
+import com.ayaan.gamblingmytime.feedback.GameFeedback
 import com.ayaan.gamblingmytime.games.BlackjackEngine
 import com.ayaan.gamblingmytime.games.BlackjackPhase
 import com.ayaan.gamblingmytime.games.BlackjackRoundState
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -43,6 +46,7 @@ class BlackjackViewModel(
         if (max <= 0) return
         val wager = wagerMinutes.coerceIn(1, max)
         tableLimitMessage = null
+        tick()
         val state = engine.startRound(wager)
         roundState = state
         if (state.phase == BlackjackPhase.SETTLED) settle(state)
@@ -50,6 +54,7 @@ class BlackjackViewModel(
 
     fun hit() {
         val current = roundState ?: return
+        tick()
         val state = engine.hit(current)
         roundState = state
         if (state.phase == BlackjackPhase.SETTLED) settle(state)
@@ -57,6 +62,7 @@ class BlackjackViewModel(
 
     fun stand() {
         val current = roundState ?: return
+        tick()
         val state = engine.stand(current)
         roundState = state
         if (state.phase == BlackjackPhase.SETTLED) settle(state)
@@ -66,6 +72,7 @@ class BlackjackViewModel(
         val current = roundState ?: return
         val bankroll = economyState.value?.remainingMinutes ?: return
         if (bankroll < current.wagerMinutes * 2) return
+        tick()
         val state = engine.doubleDown(current, bankroll)
         roundState = state
         if (state.phase == BlackjackPhase.SETTLED) settle(state)
@@ -90,7 +97,27 @@ class BlackjackViewModel(
         viewModelScope.launch {
             val result = repository.applyWagerResult(packageName, GAME_NAME, state.wagerMinutes, outcome)
             tableLimitMessage = if (result.clamped) "Table limit reached — winnings capped." else null
-            if (result.busted) bustedOut = true
+            if (result.busted) {
+                bustedOut = true
+            } else {
+                playOutcomeFeedback(result.appliedOutcomeMinutes)
+            }
+        }
+    }
+
+    /** Fires the win/loss haptic+tone; bust has its own feedback in BustInterstitial. */
+    private suspend fun playOutcomeFeedback(outcomeMinutes: Int) {
+        val enabled = AppContainer.settingsStore().soundHapticsEnabled.first()
+        val context = AppContainer.appContext()
+        when {
+            outcomeMinutes > 0 -> GameFeedback.win(context, enabled)
+            outcomeMinutes < 0 -> GameFeedback.loss(context, enabled)
+        }
+    }
+
+    private fun tick() {
+        viewModelScope.launch {
+            GameFeedback.tick(AppContainer.appContext(), AppContainer.settingsStore().soundHapticsEnabled.first())
         }
     }
 

@@ -14,7 +14,10 @@ import com.ayaan.gamblingmytime.ui.screens.CasinoLobbyScreen
 import com.ayaan.gamblingmytime.ui.screens.CoinFlipScreen
 import com.ayaan.gamblingmytime.ui.screens.DashboardScreen
 import com.ayaan.gamblingmytime.ui.screens.OnboardingScreen
+import com.ayaan.gamblingmytime.ui.screens.QuitterScreen
 import com.ayaan.gamblingmytime.ui.screens.RouletteScreen
+import com.ayaan.gamblingmytime.ui.screens.SettingsScreen
+import com.ayaan.gamblingmytime.ui.screens.StatsScreen
 import com.ayaan.gamblingmytime.ui.screens.WagerHistoryScreen
 
 sealed class Destination(val route: String, val label: String) {
@@ -29,6 +32,9 @@ sealed class Destination(val route: String, val label: String) {
     }
     data object Blocked : Destination("blocked", "Blocked")
     data object WagerHistory : Destination("wager_history", "History")
+    data object Settings : Destination("settings", "Settings")
+    data object Stats : Destination("stats", "Stats")
+    data object Quitter : Destination("quitter", "Quitter?")
 
     data object Blackjack : Destination("blackjack/{pkg}", "Blackjack") {
         fun routeFor(packageName: String) = "blackjack/$packageName"
@@ -73,8 +79,23 @@ fun GamblingMyTimeNavHost(
                 onNavigateToApps = { navController.navigate(Destination.AppPicker.route) },
                 onNavigateToCasino = { navController.navigate(Destination.CasinoLobby.BASE_ROUTE) },
                 onNavigateToBlocked = { navController.navigate(Destination.Blocked.route) },
-                onNavigateToHistory = { navController.navigate(Destination.WagerHistory.route) }
+                onNavigateToHistory = { navController.navigate(Destination.WagerHistory.route) },
+                onNavigateToStats = { navController.navigate(Destination.Stats.route) },
+                onNavigateToSettings = { navController.navigate(Destination.Settings.route) }
             )
+        }
+        composable(Destination.Settings.route) {
+            SettingsScreen(
+                onBack = { navController.popBackStack() },
+                onNavigateToStats = { navController.navigate(Destination.Stats.route) },
+                onNavigateToQuitter = { navController.navigate(Destination.Quitter.route) }
+            )
+        }
+        composable(Destination.Stats.route) {
+            StatsScreen(onBack = { navController.popBackStack() })
+        }
+        composable(Destination.Quitter.route) {
+            QuitterScreen(onBack = { navController.popBackStack() })
         }
         composable(Destination.AppPicker.route) {
             AppPickerScreen()

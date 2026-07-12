@@ -21,8 +21,14 @@ object AppContainer {
     @Volatile
     private var economyRepository: EconomyRepository? = null
 
+    @Volatile
+    private var appContext: Context? = null
+
     fun init(context: Context) {
         val appContext = context.applicationContext
+        if (AppContainer.appContext == null) {
+            AppContainer.appContext = appContext
+        }
         if (database == null) {
             synchronized(this) {
                 if (database == null) {
@@ -60,4 +66,8 @@ object AppContainer {
 
     fun economyRepository(): EconomyRepository =
         economyRepository ?: error("AppContainer.init(context) must be called before use")
+
+    /** Process-wide application [Context], for singletons (feedback, notifications) that need one. */
+    fun appContext(): Context =
+        appContext ?: error("AppContainer.init(context) must be called before use")
 }

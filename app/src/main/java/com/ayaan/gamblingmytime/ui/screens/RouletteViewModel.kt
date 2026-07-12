@@ -7,12 +7,15 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.ayaan.gamblingmytime.data.repository.EconomyRepository
+import com.ayaan.gamblingmytime.di.AppContainer
 import com.ayaan.gamblingmytime.domain.economy.EconomyState
+import com.ayaan.gamblingmytime.feedback.GameFeedback
 import com.ayaan.gamblingmytime.games.RouletteBet
 import com.ayaan.gamblingmytime.games.RouletteEngine
 import com.ayaan.gamblingmytime.games.RouletteRoundResult
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -50,12 +53,33 @@ class RouletteViewModel(
         if (max <= 0) return
         val wager = wagerMinutes.coerceIn(1, max)
         tableLimitMessage = null
+        tick()
         val result = engine.spinAndSettle(selectedBet, wager)
         lastResult = result
         viewModelScope.launch {
             val outcome = repository.applyWagerResult(packageName, GAME_NAME, wager, result.outcomeMinutes)
             tableLimitMessage = if (outcome.clamped) "Table limit reached — winnings capped." else null
-            if (outcome.busted) bustedOut = true
+            if (outcome.busted) {
+                bustedOut = true
+            } else {
+                playOutcomeFeedback(outcome.appliedOutcomeMinutes)
+            }
+        }
+    }
+
+    /** Fires the win/loss haptic+tone; bust has its own feedback in BustInterstitial. */
+    private suspend fun playOutcomeFeedback(outcomeMinutes: Int) {
+        val enabled = AppContainer.settingsStore().soundHapticsEnabled.first()
+        val context = AppContainer.appContext()
+        when {
+            outcomeMinutes > 0 -> GameFeedback.win(context, enabled)
+            outcomeMinutes < 0 -> GameFeedback.loss(context, enabled)
+        }
+    }
+
+    private fun tick() {
+        viewModelScope.launch {
+            GameFeedback.tick(AppContainer.appContext(), AppContainer.settingsStore().soundHapticsEnabled.first())
         }
     }
 

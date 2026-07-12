@@ -3,6 +3,7 @@ package com.ayaan.gamblingmytime.data.repository
 import com.ayaan.gamblingmytime.data.db.dao.DailyLedgerDao
 import com.ayaan.gamblingmytime.data.db.dao.MonitoredAppDao
 import com.ayaan.gamblingmytime.data.db.dao.WagerHistoryDao
+import com.ayaan.gamblingmytime.data.db.entity.DailyLedger
 import com.ayaan.gamblingmytime.data.db.entity.MonitoredApp
 import com.ayaan.gamblingmytime.data.db.entity.WagerHistory
 import com.ayaan.gamblingmytime.data.settings.SettingsStore
@@ -163,4 +164,18 @@ class EconomyRepository(
         val startOfDayMillis = LocalDate.now(clock).atStartOfDay(clock.zone).toInstant().toEpochMilli()
         return observeWagerHistory().map { entries -> entries.filter { it.timestamp >= startOfDayMillis } }
     }
+
+    /** Wager history from [daysAgo] days back (inclusive of today) — used by the Stats screen's
+     * "last 7 days" window. */
+    fun observeWagerHistorySince(daysAgo: Long): Flow<List<WagerHistoryEntry>> {
+        val cutoffMillis = LocalDate.now(clock).minusDays(daysAgo).atStartOfDay(clock.zone).toInstant().toEpochMilli()
+        return observeWagerHistory().map { entries -> entries.filter { it.timestamp >= cutoffMillis } }
+    }
+
+    /** Every ledger row ever written, for lifetime bust counts on the Stats screen. */
+    fun observeAllDailyLedgers(): Flow<List<DailyLedger>> = dailyLedgerDao.observeAllRows()
+
+    /** Ledger rows from [daysAgo] days back (inclusive of today). */
+    fun observeDailyLedgersSince(daysAgo: Long): Flow<List<DailyLedger>> =
+        dailyLedgerDao.observeSince(todayEpochDay() - daysAgo)
 }

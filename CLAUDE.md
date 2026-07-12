@@ -46,6 +46,10 @@ app/src/main/java/com/ayaan/gamblingmytime/
   data/settings/                # DataStore-backed SettingsStore (e.g. winnings cap multiplier)
   tracking/                    # UsageTrackingService, PermissionChecker, boot/midnight receivers
   enforcement/                 # EnforcementAccessibilityService (blocking + low-time overlays)
+  games/                       # Pure-Kotlin casino engines (Blackjack/CoinFlip/Roulette)
+  feedback/                    # GameFeedback (haptics + ToneGenerator win/loss/bust/tick)
+  notifications/               # Taunts (rotating taunt messages) + TauntTracker (once/app/day guard)
+  domain/stats/                # StatsAggregator: pure wager-history -> StatsSummary aggregation
   di/AppContainer.kt           # Manual DI singleton container (no Hilt)
 ```
 
@@ -155,5 +159,47 @@ Phase 4 (casino games) added:
   than scripting a shuffle; coin flip/roulette tests use a seeded/fixed `Random` for determinism
   and fairness checks.
 
-Not yet built (Phase 5): haptics, taunting notifications, stats/insights, uninstall friction,
-custom app icon/branding polish.
+Phase 5 (final polish & intrusiveness pass) added:
+- `feedback/GameFeedback`: synthesizes haptics (`Vibrator`/`VibrationEffect`, `VibratorManager` on
+  API 31+) and tones (`ToneGenerator`, no bundled audio assets) for `win`/`loss`/`bust`/`tick`.
+  Every call takes an `enabled` flag wired to `SettingsStore.soundHapticsEnabled` (default on) so
+  callers don't need their own `if`. Wired into `BlackjackViewModel`/`CoinFlipViewModel`/
+  `RouletteViewModel` (tick on deal/hit/stand/flip/ride/spin, win/loss on settle) and into
+  `ui/components/BustInterstitial` (bust — fires once, shared by all three game screens since
+  they all route through it). ViewModels reach `GameFeedback`/`SettingsStore` via
+  `AppContainer.appContext()` / `AppContainer.settingsStore()`, a new pair of accessors alongside
+  the existing `economyRepository()`.
+- `notifications/Taunts`: rotating message-template pools (low-time, bust, morning-reset) on a
+  new high-importance `"taunts"` channel; message *selection* (`pick*Message`) is pure and
+  injectable-`Random`, unit tested in `TauntsTest`. `notifications/TauntTracker` is a small
+  synchronous SharedPreferences guard so the low-time taunt fires at most once per app per day
+  even though `UsageTrackingService` polls every ~5s. Trigger points: low-time taunt from
+  `UsageTrackingService.poll()` (mirrors the enforcement overlay's low-time banner, but reaches
+  you even when you're not in the app); bust taunt from `BustInterstitial`; morning-reset taunt
+  from `MidnightResetReceiver` (one per monitored app, via `goAsync()` since it's a
+  `BroadcastReceiver` launching a coroutine).
+- `domain/stats/StatsAggregator`: pure `List<WagerHistoryEntry> + bustsCount -> StatsSummary`
+  aggregation (wagered/won/lost/net minutes, biggest win/loss, house-edge-paid percentage,
+  per-game `GameStats` win rate excluding pushes), unit tested in `StatsAggregatorTest`.
+  `EconomyRepository` gained `observeAllDailyLedgers`/`observeDailyLedgersSince` and
+  `observeWagerHistorySince` (backing `DailyLedgerDao.observeAllRows`/`observeSince`, new
+  queries) for the lifetime and last-7-days windows. `ui/screens/StatsScreen` (+ `StatsViewModel`)
+  renders both windows as cards plus a per-game win-rate table — no chart library.
+- `ui/screens/SettingsScreen` (+ `SettingsViewModel`, reachable from a gear icon on the Dashboard's
+  new `TopAppBar`): sound & haptics toggle and a 2x/3x/5x winnings-cap-multiplier chip row, both
+  backed by `SettingsStore`. Links to Stats and to the new Quitter screen.
+- `ui/screens/QuitterScreen`: uninstall-friction "guilt trip" screen reachable from Settings.
+  Shows lifetime stats (via `StatsViewModel`) as a "here's what you'd be leaving behind" pitch,
+  then requires a continuous 10-second hold (tracked via `MutableInteractionSource`/
+  `collectIsPressedAsState`, resets on release) before firing a plain `Intent.ACTION_DELETE` at
+  the system uninstall dialog. No device-admin trickery — the system dialog itself can always be
+  cancelled; this is friction, not a lock.
+- App icon: `drawable/ic_launcher_foreground.xml` redrawn as a casino-chip/die motif (gold
+  `#D4AF37` rim + pips on deep felt green `#0B3D2E`), vector-only, same adaptive-icon wiring as
+  before.
+- `README.md` added: concept, screenshots placeholder, how it works, permissions table,
+  build instructions, "not a real gambling app" disclaimer, iOS-is-future-work note.
+- Tests: `StatsAggregatorTest` (empty-input edge case, sums, net, biggest win/loss regardless of
+  order, house-edge math, per-game win rate excluding pushes, zero-decided-rounds win rate) and
+  `TauntsTest` (message contains app name/minutes, singular/plural minute wording, deterministic
+  selection for a fixed seed) bring the suite to 86 unit tests total.
