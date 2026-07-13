@@ -1,7 +1,7 @@
 <resources>
-    <style name="Theme.GamblingMyTime" parent="android:Theme.Material.NoActionBar">
-        <item name="android:statusBarColor">#0B3D2E</item>
-        <item name="android:navigationBarColor">#0B3D2E</item>
-        <item name="android:windowBackground">#0B3D2E</item>
+    <style name="Theme.Ante" parent="android:Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowBackground">#FFF8F0</item>
     </style>
 </resources>

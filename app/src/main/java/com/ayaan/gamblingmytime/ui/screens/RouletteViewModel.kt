@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.util.UUID
 
 class RouletteViewModel(
     private val repository: EconomyRepository,
@@ -49,15 +50,26 @@ class RouletteViewModel(
     }
 
     fun spin() {
-        val max = economyState.value?.remainingMinutes ?: return
+        val max = economyState.value?.wagerableMinutes ?: return
         if (max <= 0) return
         val wager = wagerMinutes.coerceIn(1, max)
         tableLimitMessage = null
         tick()
+        val roundId = UUID.randomUUID().toString()
         val result = engine.spinAndSettle(selectedBet, wager)
         lastResult = result
         viewModelScope.launch {
-            val outcome = repository.applyWagerResult(packageName, GAME_NAME, wager, result.outcomeMinutes)
+            val outcome = runCatching { repository.applyWagerResult(
+                packageName,
+                GAME_NAME,
+                wager,
+                result.outcomeMinutes,
+                roundId = roundId,
+                disclosedOdds = "European single-zero wheel; displayed payout applies"
+            ) }.getOrElse {
+                tableLimitMessage = "The wager could not be settled. Restore protection and try again."
+                return@launch
+            }
             tableLimitMessage = if (outcome.clamped) "Table limit reached — winnings capped." else null
             if (outcome.busted) {
                 bustedOut = true

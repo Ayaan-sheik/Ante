@@ -44,7 +44,7 @@ object Roulette {
 }
 
 /** Wraps a spin (via the injected [random]) and its payout math into one round result. */
-class RouletteEngine(private val random: Random = Random.Default) {
+class RouletteEngine(private val random: Random = SecureRandomSource) {
 
     fun spin(): Int = random.nextInt(37)
 

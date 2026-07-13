@@ -10,5 +10,9 @@ import androidx.room.PrimaryKey
 data class MonitoredApp(
     @PrimaryKey val packageName: String,
     val appName: String,
-    val dailyLimitMinutes: Int
+    val dailyLimitMinutes: Int,
+    /** Retired policies remain in storage so remove/re-add never resets history or today's lock. */
+    val active: Boolean = true,
+    val createdAtMillis: Long = 0L,
+    val retiredAtMillis: Long? = null
 )

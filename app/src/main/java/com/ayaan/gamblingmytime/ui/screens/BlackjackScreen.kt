@@ -1,6 +1,8 @@
 package com.ayaan.gamblingmytime.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +21,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -32,6 +37,7 @@ import com.ayaan.gamblingmytime.games.BlackjackRoundState
 import com.ayaan.gamblingmytime.games.Card as GameCard
 import com.ayaan.gamblingmytime.ui.components.BustInterstitial
 import com.ayaan.gamblingmytime.ui.components.WagerSelector
+import com.ayaan.gamblingmytime.ui.components.WagerConfirmationDialog
 
 @Composable
 fun BlackjackScreen(
@@ -45,6 +51,20 @@ fun BlackjackScreen(
     )
     val economyState by viewModel.economyState.collectAsState()
     val round = viewModel.roundState
+    var pendingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var pendingRisk by remember { mutableStateOf(0) }
+
+    pendingAction?.let { action ->
+        WagerConfirmationDialog(
+            appName = economyState?.appName ?: packageName,
+            minutesAtRisk = pendingRisk,
+            availableMinutes = economyState?.wagerableMinutes ?: 0,
+            possibleGain = "up to 1.5× the confirmed stake for a natural blackjack",
+            odds = "Blackjack pays 3:2; the dealer stands on 17.",
+            onConfirm = { pendingAction = null; action() },
+            onDismiss = { pendingAction = null }
+        )
+    }
 
     if (viewModel.bustedOut) {
         BustInterstitial(
@@ -61,10 +81,11 @@ fun BlackjackScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .verticalScroll(rememberScrollState())
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Text(text = "🃏 Blackjack", style = MaterialTheme.typography.headlineMedium)
+            Text(text = "Blackjack", style = MaterialTheme.typography.headlineMedium)
             Text(
                 text = "${economyState?.appName ?: packageName} · ${economyState?.remainingMinutes ?: 0} min available",
                 style = MaterialTheme.typography.bodyMedium
@@ -73,10 +94,13 @@ fun BlackjackScreen(
             if (round == null) {
                 WagerSelector(
                     wagerMinutes = viewModel.wagerMinutes,
-                    maxMinutes = economyState?.remainingMinutes ?: 1,
+                    maxMinutes = economyState?.wagerableMinutes ?: 1,
                     onWagerChange = viewModel::setWager
                 )
-                Button(onClick = viewModel::deal, modifier = Modifier.fillMaxWidth()) {
+                Button(onClick = {
+                    pendingRisk = viewModel.wagerMinutes
+                    pendingAction = viewModel::deal
+                }, modifier = Modifier.fillMaxWidth()) {
                     Text("Deal")
                 }
             } else {
@@ -93,7 +117,10 @@ fun BlackjackScreen(
                         Button(onClick = viewModel::hit, modifier = Modifier.weight(1f)) { Text("Hit") }
                         Button(onClick = viewModel::stand, modifier = Modifier.weight(1f)) { Text("Stand") }
                         if (viewModel.canDoubleDown()) {
-                            OutlinedButton(onClick = viewModel::doubleDown, modifier = Modifier.weight(1f)) {
+                            OutlinedButton(onClick = {
+                                pendingRisk = round.wagerMinutes
+                                pendingAction = viewModel::doubleDown
+                            }, modifier = Modifier.weight(1f)) {
                                 Text("Double")
                             }
                         }

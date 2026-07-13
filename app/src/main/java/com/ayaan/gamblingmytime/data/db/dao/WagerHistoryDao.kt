@@ -17,4 +17,7 @@ interface WagerHistoryDao {
 
     @Insert
     suspend fun insert(wager: WagerHistory): Long
+
+    @Query("SELECT * FROM wager_history WHERE roundId = :roundId LIMIT 1")
+    suspend fun getByRoundId(roundId: String): WagerHistory?
 }

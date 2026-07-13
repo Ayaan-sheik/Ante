@@ -23,7 +23,7 @@ data class CoinFlipState(
 )
 
 /** True 50/50 coin flips via the injected [random], one call to [Random.nextBoolean] per flip. */
-class CoinFlipEngine(private val random: Random = Random.Default) {
+class CoinFlipEngine(private val random: Random = SecureRandomSource) {
 
     fun startFlip(wagerMinutes: Int, pick: CoinSide): CoinFlipState {
         require(wagerMinutes > 0) { "wagerMinutes must be positive" }

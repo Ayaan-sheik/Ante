@@ -24,9 +24,9 @@ fun BlockedScreen(onDismiss: () -> Unit, modifier: Modifier = Modifier) {
             verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text(text = "You busted.", style = MaterialTheme.typography.headlineLarge)
+            Text(text = "Limit reached", style = MaterialTheme.typography.headlineLarge)
             Text(
-                text = "This app is locked until midnight. Come back tomorrow with a fresh stack of minutes.",
+                text = "This app is unavailable until the next allowance period. There is no instant reset.",
                 style = MaterialTheme.typography.bodyLarge
             )
             Button(onClick = onDismiss) { Text("Back") }

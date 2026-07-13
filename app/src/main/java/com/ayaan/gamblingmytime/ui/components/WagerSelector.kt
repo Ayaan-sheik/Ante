@@ -28,7 +28,7 @@ fun WagerSelector(
     val safeMax = maxMinutes.coerceAtLeast(1)
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            text = "Wager: $wagerMinutes min",
+            text = "Time at risk: $wagerMinutes min",
             style = MaterialTheme.typography.titleMedium
         )
         Slider(
@@ -54,7 +54,7 @@ fun WagerSelector(
             FilterChip(
                 selected = wagerMinutes == safeMax,
                 onClick = { onWagerChange(safeMax) },
-                label = { Text("ALL-IN") }
+                label = { Text("Max") }
             )
         }
     }

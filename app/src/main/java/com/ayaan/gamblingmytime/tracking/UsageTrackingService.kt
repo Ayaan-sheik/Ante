@@ -14,8 +14,11 @@ import androidx.core.content.ContextCompat
 import com.ayaan.gamblingmytime.data.repository.EconomyRepository
 import com.ayaan.gamblingmytime.di.AppContainer
 import com.ayaan.gamblingmytime.domain.economy.EconomyState
-import com.ayaan.gamblingmytime.notifications.TauntTracker
-import com.ayaan.gamblingmytime.notifications.Taunts
+import com.ayaan.gamblingmytime.enforcement.ApplicationOverlayFallback
+import com.ayaan.gamblingmytime.domain.time.TimeEvidenceProvider
+import com.ayaan.gamblingmytime.data.db.entity.ProtectionEvent
+import java.time.Instant
+import java.time.ZoneId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -45,17 +48,21 @@ class UsageTrackingService : Service() {
     private lateinit var repository: EconomyRepository
     private lateinit var usageStatsManager: UsageStatsManager
 
-    private var lastForegroundPackage: String? = null
-    private var lastPollAtMillis: Long = 0L
     private var enforcementNagPosted = false
+    private var lastUsageReconcileElapsedMillis = 0L
+    private var lastProtectionSignature: String? = null
+    private lateinit var fallbackOverlay: ApplicationOverlayFallback
+    private lateinit var timeEvidence: TimeEvidenceProvider
 
     override fun onCreate() {
         super.onCreate()
         AppContainer.init(applicationContext)
         repository = AppContainer.economyRepository()
         usageStatsManager = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+        timeEvidence = TimeEvidenceProvider.system(applicationContext)
+        fallbackOverlay = ApplicationOverlayFallback(applicationContext)
+        TrackingServiceState.setRunning(true)
         TrackingNotifications.ensureChannel(applicationContext)
-        Taunts.ensureChannel(applicationContext)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -64,7 +71,7 @@ class UsageTrackingService : Service() {
         } else {
             TrackingNotifications.permissionMissing(applicationContext)
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             ServiceCompat.startForeground(
                 this,
                 TrackingNotifications.NOTIFICATION_ID,
@@ -76,7 +83,6 @@ class UsageTrackingService : Service() {
         }
 
         if (pollJob?.isActive != true) {
-            lastPollAtMillis = System.currentTimeMillis()
             pollJob = scope.launch { pollLoop() }
         }
         return START_STICKY
@@ -90,33 +96,47 @@ class UsageTrackingService : Service() {
     }
 
     private suspend fun poll() {
-        checkEnforcementPermissions()
-        if (!PermissionChecker.hasUsageAccess(applicationContext)) {
-            updateNotification(TrackingNotifications.permissionMissing(applicationContext))
-            lastPollAtMillis = System.currentTimeMillis()
+        val evidence = timeEvidence.now()
+        val clockState = AppContainer.clockIntegrityRepository().reconcile()
+        val missing = checkEnforcementPermissions()
+        val persistedSession = AppContainer.database().policyDao().getTrackingSession()
+        val foreground = if (PermissionChecker.hasUsageAccess(applicationContext)) {
+            currentForegroundPackage(
+                sinceMillis = persistedSession?.lastWallMillis ?: evidence.wallMillis - INITIAL_QUERY_WINDOW_MILLIS,
+                untilMillis = evidence.wallMillis,
+                startingPackage = persistedSession?.foregroundPackage
+            )
+        } else null
+
+        // Persist every observation even while another mandatory permission is missing. This keeps
+        // Usage Access accounting intact while the remaining enforcement paths fail closed.
+        AppContainer.economyRepository().recordTrackingSample(foreground, evidence)
+
+        val repairReasons = buildList {
+            addAll(missing)
+            if (!clockState.trusted) add("Device time needs verification")
+        }
+        recordProtectionTransition(repairReasons, evidence.wallMillis)
+        if (repairReasons.isNotEmpty()) {
+            val monitored = repository.observeMonitoredApps().first().map { it.packageName }.toSet()
+            if (foreground in monitored && PermissionChecker.hasOverlayPermission(applicationContext)) {
+                fallbackOverlay.showRepair(repairReasons, AppContainer.settingsStore().themeMode.first())
+            }
+            updateNotification(TrackingNotifications.enforcementDisabled(applicationContext, repairReasons))
             return
         }
-
-        val now = System.currentTimeMillis()
-        val elapsedMillis = (now - lastPollAtMillis).coerceAtLeast(0)
-        val foregroundPackage = currentForegroundPackage(lastPollAtMillis, now)
+        fallbackOverlay.hide()
 
         val monitoredApps = repository.observeMonitoredApps().first()
         val monitoredPackages = monitoredApps.map { it.packageName }.toSet()
 
-        // Attribute the elapsed slice to whichever app was in the foreground *before* this poll,
-        // since that's the app the user was actually looking at during the interval.
-        val previous = lastForegroundPackage
-        if (previous != null && previous in monitoredPackages && elapsedMillis > 0) {
-            repository.accrueUsage(previous, elapsedMillis / 1000)
+        if (evidence.elapsedRealtimeMillis - lastUsageReconcileElapsedMillis >= USAGE_RECONCILE_INTERVAL_MILLIS) {
+            reconcileUsageStats(monitoredApps.map { it.packageName }, evidence.wallMillis)
+            lastUsageReconcileElapsedMillis = evidence.elapsedRealtimeMillis
         }
 
-        lastForegroundPackage = foregroundPackage ?: previous
-        lastPollAtMillis = now
-
-        val notification = if (foregroundPackage != null && foregroundPackage in monitoredPackages) {
-            val state = repository.observeEconomyState(foregroundPackage).first()
-            maybeTauntLowTime(foregroundPackage, state)
+        val notification = if (foreground != null && foreground in monitoredPackages) {
+            val state = repository.observeEconomyState(foreground).first()
             updateForegroundNotification(state)
         } else {
             TrackingNotifications.tracking(
@@ -127,21 +147,25 @@ class UsageTrackingService : Service() {
         updateNotification(notification)
     }
 
-    /** Posts a taunting notification the first time an app crosses into the low-time window on a
-     * given day (see [TauntTracker]); the accessibility overlay banner already nags visually, this
-     * is the "even when you're not in the app" companion. */
-    private fun maybeTauntLowTime(packageName: String, state: EconomyState?) {
-        if (state == null || state.isBusted || state.remainingMinutes <= 0) return
-        if (state.remainingMinutes > LOW_TIME_TAUNT_THRESHOLD_MINUTES) return
-        if (!TauntTracker.markLowTimeTauntedIfNeeded(applicationContext, packageName)) return
-        Taunts.postLowTime(applicationContext, packageName, state.appName, state.remainingMinutes)
+    private suspend fun recordProtectionTransition(repairReasons: List<String>, wallMillis: Long) {
+        val signature = if (repairReasons.isEmpty()) "active" else repairReasons.sorted().joinToString("|")
+        if (signature == lastProtectionSignature) return
+        AppContainer.database().policyDao().insertProtectionEvent(
+            ProtectionEvent(
+                timestampMillis = wallMillis,
+                type = if (repairReasons.isEmpty()) "ACTIVE" else "REPAIR_REQUIRED",
+                detail = if (repairReasons.isEmpty()) "All mandatory protection paths available"
+                else repairReasons.joinToString()
+            )
+        )
+        lastProtectionSignature = signature
     }
 
     private fun updateForegroundNotification(state: EconomyState?) =
         if (state == null) {
             TrackingNotifications.tracking(applicationContext, "Tracking…")
         } else if (state.isBusted) {
-            TrackingNotifications.tracking(applicationContext, "${state.appName}: BUSTED — back tomorrow")
+            TrackingNotifications.tracking(applicationContext, "${state.appName}: limit reached")
         } else {
             TrackingNotifications.tracking(
                 applicationContext,
@@ -154,16 +178,11 @@ class UsageTrackingService : Service() {
      * e.g. the user quietly disabling the Accessibility service to sneak past a block. Clears the
      * nag automatically when everything is granted again.
      */
-    private fun checkEnforcementPermissions() {
+    private fun checkEnforcementPermissions(): List<String> {
         val context = applicationContext
-        val missing = buildList {
-            if (!PermissionChecker.hasUsageAccess(context)) add("Usage Access")
-            if (!PermissionChecker.hasAccessibilityServiceEnabled(context)) add("Accessibility service")
-            if (!PermissionChecker.hasOverlayPermission(context)) add("Display over other apps")
-            if (!PermissionChecker.hasNotificationPermission(context)) add("Notifications")
-            if (!PermissionChecker.isIgnoringBatteryOptimizations(context)) add("Battery exemption")
-        }
-        val manager = ContextCompat.getSystemService(context, android.app.NotificationManager::class.java) ?: return
+        val missing = PermissionChecker.missingMandatoryPermissions(context)
+        val manager = ContextCompat.getSystemService(context, android.app.NotificationManager::class.java)
+            ?: return missing
         if (missing.isEmpty()) {
             if (enforcementNagPosted) {
                 manager.cancel(TrackingNotifications.ENFORCEMENT_NAG_NOTIFICATION_ID)
@@ -176,6 +195,7 @@ class UsageTrackingService : Service() {
             )
             enforcementNagPosted = true
         }
+        return missing
     }
 
     private fun updateNotification(notification: android.app.Notification) {
@@ -183,28 +203,59 @@ class UsageTrackingService : Service() {
         manager?.notify(TrackingNotifications.NOTIFICATION_ID, notification)
     }
 
-    /** Finds the most recent MOVE_TO_FOREGROUND event's package in the given event window. */
-    private fun currentForegroundPackage(sinceMillis: Long, untilMillis: Long): String? {
-        // Usage events can lag briefly right after boot; widen the initial query a bit on the
-        // very first poll so we don't miss the app that was already in the foreground.
-        val queryStart = if (sinceMillis <= 0) untilMillis - POLL_INTERVAL_MS else sinceMillis
+    /** Replays foreground/background events over the previously persisted foreground package. */
+    private fun currentForegroundPackage(
+        sinceMillis: Long,
+        untilMillis: Long,
+        startingPackage: String?
+    ): String? {
+        val queryStart = sinceMillis.coerceIn(
+            untilMillis - MAX_EVENT_QUERY_WINDOW_MILLIS,
+            untilMillis
+        )
         val events = usageStatsManager.queryEvents(queryStart, untilMillis)
-        var latestForegroundPackage: String? = null
+        var latestForegroundPackage: String? = startingPackage
         val event = UsageEvents.Event()
         while (events.hasNextEvent()) {
             events.getNextEvent(event)
-            if (event.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND) {
+            if (event.eventType == UsageEvents.Event.ACTIVITY_RESUMED) {
                 latestForegroundPackage = event.packageName
-            } else if (event.eventType == UsageEvents.Event.MOVE_TO_BACKGROUND && event.packageName == latestForegroundPackage) {
+            } else if (
+                event.eventType == UsageEvents.Event.ACTIVITY_PAUSED &&
+                event.packageName == latestForegroundPackage
+            ) {
                 latestForegroundPackage = null
             }
         }
         return latestForegroundPackage
     }
 
+    /** Restores missed process/service intervals from Android's per-day aggregate. */
+    private suspend fun reconcileUsageStats(packages: List<String>, nowWallMillis: Long) {
+        val policy = AppContainer.policyRepository().currentPolicy()
+        val zone = ZoneId.of(policy?.zoneId ?: ZoneId.systemDefault().id)
+        val dayStart = Instant.ofEpochMilli(nowWallMillis)
+            .atZone(zone)
+            .toLocalDate()
+            .atStartOfDay(zone)
+            .toInstant()
+            .toEpochMilli()
+        val stats = usageStatsManager.queryUsageStats(
+            UsageStatsManager.INTERVAL_DAILY,
+            dayStart,
+            nowWallMillis
+        ).associateBy { it.packageName }
+        packages.forEach { packageName ->
+            val observedSeconds = stats[packageName]?.totalTimeInForeground?.div(1_000L) ?: 0L
+            repository.reconcileObservedUsage(packageName, observedSeconds)
+        }
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        fallbackOverlay.hide()
+        TrackingServiceState.setRunning(false)
         scope.cancel()
         super.onDestroy()
     }
@@ -212,7 +263,9 @@ class UsageTrackingService : Service() {
     companion object {
         private const val TAG = "UsageTrackingService"
         private const val POLL_INTERVAL_MS = 5_000L
-        private const val LOW_TIME_TAUNT_THRESHOLD_MINUTES = 5
+        private const val INITIAL_QUERY_WINDOW_MILLIS = 30_000L
+        private const val MAX_EVENT_QUERY_WINDOW_MILLIS = 5 * 60_000L
+        private const val USAGE_RECONCILE_INTERVAL_MILLIS = 30_000L
 
         fun start(context: Context) {
             val intent = Intent(context, UsageTrackingService::class.java)

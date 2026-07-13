@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -45,10 +45,10 @@ fun StatsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         modifier = modifier,
         topBar = {
             TopAppBar(
-                title = { Text("Stats") },
+                title = { Text("Insights") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 }
             )
@@ -90,8 +90,8 @@ private fun SummaryCard(title: String, summary: StatsSummary, modifier: Modifier
             )
             StatRow("Biggest win", "+${summary.biggestWinMinutes} min")
             StatRow("Biggest loss", "-${summary.biggestLossMinutes} min")
-            StatRow("Busts", "${summary.bustsCount}")
-            StatRow("House edge you've paid", "${(summary.houseEdgePercent * 10.0).roundToInt() / 10.0}%")
+            StatRow("Limits reached after wagers", "${summary.bustsCount}")
+            StatRow("Observed loss rate", "${(summary.houseEdgePercent * 10.0).roundToInt() / 10.0}%")
         }
     }
 }

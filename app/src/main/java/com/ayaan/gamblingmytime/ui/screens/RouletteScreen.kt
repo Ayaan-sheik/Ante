@@ -6,7 +6,10 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -19,6 +22,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -27,6 +33,7 @@ import com.ayaan.gamblingmytime.games.PocketColor
 import com.ayaan.gamblingmytime.games.RouletteBet
 import com.ayaan.gamblingmytime.ui.components.BustInterstitial
 import com.ayaan.gamblingmytime.ui.components.WagerSelector
+import com.ayaan.gamblingmytime.ui.components.WagerConfirmationDialog
 
 private data class BetOption(val label: String, val bet: RouletteBet)
 
@@ -53,6 +60,23 @@ fun RouletteScreen(
     )
     val economyState by viewModel.economyState.collectAsState()
     val result = viewModel.lastResult
+    var confirmSpin by remember { mutableStateOf(false) }
+
+    if (confirmSpin) {
+        WagerConfirmationDialog(
+            appName = economyState?.appName ?: packageName,
+            minutesAtRisk = viewModel.wagerMinutes,
+            availableMinutes = economyState?.wagerableMinutes ?: 0,
+            possibleGain = when (val bet = viewModel.selectedBet) {
+                is RouletteBet.ColorBet, is RouletteBet.Parity -> "1× the stake"
+                is RouletteBet.Dozen -> "2× the stake"
+                is RouletteBet.Straight -> "35× the stake"
+            },
+            odds = "This uses a 37-pocket single-zero wheel; the selected payout is shown before the spin.",
+            onConfirm = { confirmSpin = false; viewModel.spin() },
+            onDismiss = { confirmSpin = false }
+        )
+    }
 
     if (viewModel.bustedOut) {
         BustInterstitial(
@@ -69,10 +93,11 @@ fun RouletteScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .verticalScroll(rememberScrollState())
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Text(text = "🎡 Roulette", style = MaterialTheme.typography.headlineMedium)
+            Text(text = "Roulette", style = MaterialTheme.typography.headlineMedium)
             Text(
                 text = "${economyState?.appName ?: packageName} · ${economyState?.remainingMinutes ?: 0} min available",
                 style = MaterialTheme.typography.bodyMedium
@@ -81,13 +106,13 @@ fun RouletteScreen(
             if (result == null) {
                 WagerSelector(
                     wagerMinutes = viewModel.wagerMinutes,
-                    maxMinutes = economyState?.remainingMinutes ?: 1,
+                    maxMinutes = economyState?.wagerableMinutes ?: 1,
                     onWagerChange = viewModel::setWager
                 )
                 Text(text = "Pick a bet (one per spin)", style = MaterialTheme.typography.titleMedium)
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(2),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().height(220.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -100,7 +125,7 @@ fun RouletteScreen(
                         )
                     }
                 }
-                Button(onClick = viewModel::spin, modifier = Modifier.fillMaxWidth()) {
+                Button(onClick = { confirmSpin = true }, modifier = Modifier.fillMaxWidth()) {
                     Text("Spin")
                 }
             } else {

@@ -210,6 +210,16 @@ class ScreenTimeEconomyTest {
         assertFalse(state.isBusted)
     }
 
+    @Test
+    fun `partial final minute is displayed but cannot be wagered`() {
+        val state = ScreenTimeEconomy.stateFor(app, ledger(usedSeconds = 30 * 60L - 1L))
+        assertEquals(1L, state.remainingSeconds)
+        assertEquals(1, state.remainingMinutes)
+        assertEquals(0, state.wagerableMinutes)
+        assertFalse(state.canWager)
+        assertFalse(state.isBusted)
+    }
+
     // --- winnings cap clamping -----------------------------------------------------
 
     @Test

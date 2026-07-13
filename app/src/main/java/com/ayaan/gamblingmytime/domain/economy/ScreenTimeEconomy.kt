@@ -47,7 +47,7 @@ object ScreenTimeEconomy {
     /** Sets the persisted busted flag once remaining bankroll has hit zero. Never un-busts. */
     fun applyBustCheck(ledger: DailyLedger, dailyLimitMinutes: Int): DailyLedger {
         if (ledger.busted) return ledger
-        val remaining = maxOf(0, dailyLimitMinutes + ledger.wonMinutes - ledger.lostMinutes - ledger.usedMinutes)
+        val remaining = maxOf(0L, (dailyLimitMinutes + ledger.wonMinutes - ledger.lostMinutes) * 60L - ledger.usedSeconds)
         return if (remaining <= 0) ledger.copy(busted = true) else ledger
     }
 

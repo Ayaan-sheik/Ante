@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.util.UUID
 
 class BlackjackViewModel(
     private val repository: EconomyRepository,
@@ -36,16 +37,18 @@ class BlackjackViewModel(
         private set
     var bustedOut: Boolean by mutableStateOf(false)
         private set
+    private var roundId: String? = null
 
     fun setWager(minutes: Int) {
         wagerMinutes = minutes
     }
 
     fun deal() {
-        val max = economyState.value?.remainingMinutes ?: return
+        val max = economyState.value?.wagerableMinutes ?: return
         if (max <= 0) return
         val wager = wagerMinutes.coerceIn(1, max)
         tableLimitMessage = null
+        roundId = UUID.randomUUID().toString()
         tick()
         val state = engine.startRound(wager)
         roundState = state
@@ -70,7 +73,7 @@ class BlackjackViewModel(
 
     fun doubleDown() {
         val current = roundState ?: return
-        val bankroll = economyState.value?.remainingMinutes ?: return
+        val bankroll = economyState.value?.wagerableMinutes ?: return
         if (bankroll < current.wagerMinutes * 2) return
         tick()
         val state = engine.doubleDown(current, bankroll)
@@ -81,12 +84,13 @@ class BlackjackViewModel(
     /** Clears round state so the wager selector + "Deal" button show again. */
     fun newRound() {
         roundState = null
+        roundId = null
         tableLimitMessage = null
     }
 
     fun canDoubleDown(): Boolean {
         val state = roundState ?: return false
-        val bankroll = economyState.value?.remainingMinutes ?: return false
+        val bankroll = economyState.value?.wagerableMinutes ?: return false
         return state.phase == BlackjackPhase.PLAYER_TURN &&
             state.playerHand.size == 2 &&
             bankroll >= state.wagerMinutes * 2
@@ -95,7 +99,17 @@ class BlackjackViewModel(
     private fun settle(state: BlackjackRoundState) {
         val outcome = state.outcomeMinutes ?: return
         viewModelScope.launch {
-            val result = repository.applyWagerResult(packageName, GAME_NAME, state.wagerMinutes, outcome)
+            val result = runCatching { repository.applyWagerResult(
+                packageName,
+                GAME_NAME,
+                state.wagerMinutes,
+                outcome,
+                roundId = roundId ?: return@launch,
+                disclosedOdds = "Single deck; blackjack 3:2; dealer stands on 17"
+            ) }.getOrElse {
+                tableLimitMessage = "The wager could not be settled. Restore protection and try again."
+                return@launch
+            }
             tableLimitMessage = if (result.clamped) "Table limit reached — winnings capped." else null
             if (result.busted) {
                 bustedOut = true

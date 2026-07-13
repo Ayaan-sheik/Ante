@@ -16,20 +16,23 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.ayaan.gamblingmytime.MainActivity
+import com.ayaan.gamblingmytime.R
 import com.ayaan.gamblingmytime.data.repository.EconomyRepository
 import com.ayaan.gamblingmytime.di.AppContainer
 import com.ayaan.gamblingmytime.domain.economy.EconomyState
-import com.ayaan.gamblingmytime.ui.nav.Destination
 import java.time.Duration
-import java.time.LocalDate
-import java.time.LocalDateTime
-import java.time.LocalTime
+import java.time.ZonedDateTime
+import java.time.ZoneId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import com.ayaan.gamblingmytime.tracking.PermissionChecker
 import kotlinx.coroutines.launch
 
 /**
@@ -66,6 +69,7 @@ class EnforcementAccessibilityService : AccessibilityService() {
 
     private var blockOverlay: BlockOverlayViews? = null
     private var lowTimeOverlay: LowTimeOverlayViews? = null
+    private var resetZone: ZoneId = ZoneId.systemDefault()
     private val countdownTicker = object : Runnable {
         override fun run() {
             blockOverlay?.let { updateCountdown(it) }
@@ -120,20 +124,50 @@ class EnforcementAccessibilityService : AccessibilityService() {
 
     private fun startWatching(packageName: String) {
         stateJob = scope.launch {
-            repository.observeEconomyState(packageName).collectLatest { state ->
+            while (isActive) {
+                val state = repository.observeEconomyState(packageName).first()
                 if (state == null) {
                     clearOverlays()
-                    return@collectLatest
-                }
-                when {
+                } else {
+                    val missing = PermissionChecker.missingMandatoryPermissions(applicationContext)
+                    val policy = AppContainer.policyRepository().currentPolicy()
+                    resetZone = ZoneId.of(policy?.zoneId ?: ZoneId.systemDefault().id)
+                    when {
+                    missing.isNotEmpty() -> showRepairOverlay(state, missing)
+                    policy?.clockTrusted == false -> showRepairOverlay(
+                        state,
+                        listOf("Device time needs verification")
+                    )
                     // The busted flag is only set by gambling losses; remaining <= 0 without it
                     // means the daily budget just ran out. Same hard block, different headline.
                     state.busted -> showBlockOverlay(state, busted = true)
                     state.remainingMinutes <= 0 -> showBlockOverlay(state, busted = false)
                     state.remainingMinutes <= LOW_TIME_THRESHOLD_MINUTES -> showLowTimeOverlay(state)
                     else -> clearOverlays()
+                    }
                 }
+                delay(PROTECTION_CHECK_INTERVAL_MS)
             }
+        }
+    }
+
+    private fun showRepairOverlay(state: EconomyState, missing: List<String>) {
+        removeLowTimeOverlay()
+        val views = blockOverlay ?: buildBlockOverlay().also { created ->
+            runCatching { windowManager.addView(created.root, blockOverlayLayoutParams()) }
+                .onFailure { return }
+            blockOverlay = created
+        }
+        views.headline.setText(R.string.protection_repair_title)
+        views.subtitle.text = state.appName
+        views.message.text = getString(R.string.protection_repair_missing, missing.joinToString())
+        views.countdown.setText(R.string.boundary_still_effective)
+        views.action.setText(R.string.open_ante)
+        views.action.setOnClickListener {
+            clearOverlays()
+            startActivity(
+                Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
         }
     }
 
@@ -186,7 +220,7 @@ class EnforcementAccessibilityService : AccessibilityService() {
             setPadding(0, 0, 0, 12)
         }
         val message = TextView(context).apply {
-            text = "You gambled away your time. Come back tomorrow."
+            setText(R.string.allowance_period_unavailable)
             textSize = 16f
             setTextColor(Color.parseColor("#A9B4AD"))
             gravity = Gravity.CENTER
@@ -199,7 +233,7 @@ class EnforcementAccessibilityService : AccessibilityService() {
             setPadding(0, 0, 0, 32)
         }
         val goHomeButton = Button(context).apply {
-            text = "Go Home"
+            setText(R.string.go_home)
             setOnClickListener {
                 clearOverlays()
                 lastEventPackage = null
@@ -213,22 +247,30 @@ class EnforcementAccessibilityService : AccessibilityService() {
         root.addView(message)
         root.addView(countdown)
         root.addView(goHomeButton)
-        return BlockOverlayViews(root, headline, subtitle, message, countdown)
+        return BlockOverlayViews(root, headline, subtitle, message, countdown, goHomeButton)
     }
 
     private fun bindBlockOverlay(views: BlockOverlayViews, state: EconomyState, busted: Boolean) {
-        views.headline.text = if (busted) "🎰 YOU'RE BROKE" else "⏰ TIME'S UP"
+        views.headline.setText(R.string.limit_reached)
         views.subtitle.text = state.appName
         views.message.text = if (busted) {
-            "You gambled away your time. Come back tomorrow."
+            getString(R.string.wager_limit_message)
         } else {
-            "You've used up today's screen time for this app. Come back tomorrow."
+            getString(R.string.usage_limit_message)
+        }
+        views.action.setText(R.string.go_home)
+        views.action.setOnClickListener {
+            clearOverlays()
+            lastEventPackage = null
+            trackedPackage = null
+            stopWatching()
+            performGlobalAction(GLOBAL_ACTION_HOME)
         }
         updateCountdown(views)
     }
 
     private fun updateCountdown(views: BlockOverlayViews) {
-        views.countdown.text = "Resets in ${formatCountdownToMidnight()}"
+        views.countdown.text = getString(R.string.resets_in, formatCountdownToMidnight())
     }
 
     private fun removeBlockOverlay() {
@@ -270,24 +312,22 @@ class EnforcementAccessibilityService : AccessibilityService() {
             setTextColor(Color.WHITE)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
-        val casinoButton = Button(context).apply {
-            text = "Feeling lucky?"
+        val actionButton = Button(context).apply {
+            setText(R.string.open_ante)
             setOnClickListener {
                 val intent = Intent(this@EnforcementAccessibilityService, MainActivity::class.java).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    putExtra(MainActivity.EXTRA_NAVIGATE_TO, Destination.CasinoLobby.BASE_ROUTE)
-                    putExtra(MainActivity.EXTRA_NAVIGATE_PACKAGE, trackedPackage)
                 }
                 startActivity(intent)
             }
         }
         root.addView(label)
-        root.addView(casinoButton)
+        root.addView(actionButton)
         return LowTimeOverlayViews(root, label)
     }
 
     private fun bindLowTimeOverlay(views: LowTimeOverlayViews, state: EconomyState) {
-        views.label.text = "⏳ ${state.remainingMinutes} min left on ${state.appName} — feeling lucky?"
+        views.label.text = getString(R.string.low_time_remaining, state.remainingMinutes, state.appName)
     }
 
     private fun removeLowTimeOverlay() {
@@ -324,9 +364,9 @@ class EnforcementAccessibilityService : AccessibilityService() {
     ).apply { gravity = Gravity.TOP or Gravity.START }
 
     private fun formatCountdownToMidnight(): String {
-        val now = LocalDateTime.now()
-        val midnight = LocalDateTime.of(LocalDate.now().plusDays(1), LocalTime.MIDNIGHT)
-        val remaining = Duration.between(now, midnight)
+        val now = ZonedDateTime.now(resetZone)
+        val midnight = now.toLocalDate().plusDays(1).atStartOfDay(resetZone)
+        val remaining = Duration.between(now, midnight).coerceAtLeast(Duration.ZERO)
         val hours = remaining.toHours()
         val minutes = remaining.toMinutes() % 60
         return if (hours > 0) "${hours}h ${minutes}m" else "${minutes}m"
@@ -337,7 +377,8 @@ class EnforcementAccessibilityService : AccessibilityService() {
         val headline: TextView,
         val subtitle: TextView,
         val message: TextView,
-        val countdown: TextView
+        val countdown: TextView,
+        val action: Button
     )
 
     private data class LowTimeOverlayViews(val root: View, val label: TextView)
@@ -345,5 +386,6 @@ class EnforcementAccessibilityService : AccessibilityService() {
     companion object {
         private const val LOW_TIME_THRESHOLD_MINUTES = 5
         private const val COUNTDOWN_TICK_MS = 30_000L
+        private const val PROTECTION_CHECK_INTERVAL_MS = 1_000L
     }
 }

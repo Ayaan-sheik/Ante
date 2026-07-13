@@ -8,11 +8,11 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
-import android.os.Process
 import android.provider.Settings
 import android.text.TextUtils
 import androidx.core.content.ContextCompat
 import com.ayaan.gamblingmytime.enforcement.EnforcementAccessibilityService
+import com.ayaan.gamblingmytime.domain.protection.PermissionSnapshot
 
 /**
  * Helper around every OS permission/setting the enforcement pipeline needs: Usage Access and
@@ -27,20 +27,11 @@ object PermissionChecker {
     /** Whether the user has granted this app Usage Access (Settings > Apps > Special access). */
     fun hasUsageAccess(context: Context): Boolean {
         val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager ?: return false
-        val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            appOps.unsafeCheckOpNoThrow(
-                AppOpsManager.OPSTR_GET_USAGE_STATS,
-                Process.myUid(),
-                context.packageName
-            )
-        } else {
-            @Suppress("DEPRECATION")
-            appOps.checkOpNoThrow(
-                AppOpsManager.OPSTR_GET_USAGE_STATS,
-                Process.myUid(),
-                context.packageName
-            )
-        }
+        val mode = appOps.unsafeCheckOpNoThrow(
+            AppOpsManager.OPSTR_GET_USAGE_STATS,
+            android.os.Process.myUid(),
+            context.packageName
+        )
         return mode == AppOpsManager.MODE_ALLOWED
     }
 
@@ -86,8 +77,23 @@ object PermissionChecker {
         hasUsageAccess(context) &&
             hasAccessibilityServiceEnabled(context) &&
             hasOverlayPermission(context) &&
-            hasNotificationPermission(context) &&
-            isIgnoringBatteryOptimizations(context)
+            hasNotificationPermission(context)
+
+    fun snapshot(context: Context): PermissionSnapshot = PermissionSnapshot(
+        usageAccess = hasUsageAccess(context),
+        accessibility = hasAccessibilityServiceEnabled(context),
+        overlay = hasOverlayPermission(context),
+        notifications = hasNotificationPermission(context),
+        trackerRunning = TrackingServiceState.running.value,
+        batteryExempt = isIgnoringBatteryOptimizations(context)
+    )
+
+    fun missingMandatoryPermissions(context: Context): List<String> = buildList {
+        if (!hasUsageAccess(context)) add("Usage Access")
+        if (!hasAccessibilityServiceEnabled(context)) add("Accessibility service")
+        if (!hasOverlayPermission(context)) add("Display over other apps")
+        if (!hasNotificationPermission(context)) add("Notifications")
+    }
 
     /**
      * Intent that opens the system Usage Access settings list. OEM behavior around deep-linking
@@ -105,9 +111,7 @@ object PermissionChecker {
         Uri.parse("package:${context.packageName}")
     )
 
-    /** Intent that opens the system dialog to request battery-optimization exemption for this app. */
-    fun batteryOptimizationIntent(context: Context): Intent = Intent(
-        Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-        Uri.parse("package:${context.packageName}")
-    )
+    /** Opens Android's battery-optimization list; Ante never bypasses the Settings consent UI. */
+    fun batteryOptimizationIntent(): Intent =
+        Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
 }

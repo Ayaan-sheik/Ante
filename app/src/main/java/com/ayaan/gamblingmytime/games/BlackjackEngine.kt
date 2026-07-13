@@ -77,7 +77,7 @@ object BlackjackRules {
  * (naturals, dealer-stands-on-17, payouts) live in [BlackjackRules] so they can be tested without
  * a real shuffled deck.
  */
-class BlackjackEngine(private val random: Random = Random.Default) {
+class BlackjackEngine(private val random: Random = SecureRandomSource) {
 
     private var deck: ArrayDeque<Card> = ArrayDeque()
 

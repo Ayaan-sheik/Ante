@@ -32,11 +32,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.ayaan.gamblingmytime.tracking.PermissionChecker
+import com.ayaan.gamblingmytime.tracking.UsageTrackingService
+import com.ayaan.gamblingmytime.ui.components.AntePageHeader
 
 private data class PermissionItem(
     val title: String,
@@ -83,28 +85,27 @@ fun OnboardingScreen(onAllGranted: () -> Unit, modifier: Modifier = Modifier) {
         ActivityResultContracts.RequestPermission()
     ) { notifications = PermissionChecker.hasNotificationPermission(context) }
 
-    val allGranted = usageAccess && accessibility && overlay && notifications && batteryExempt
-    LaunchedEffect(allGranted) { if (allGranted) onAllGranted() }
+    val allGranted = usageAccess && accessibility && overlay && notifications
 
     val items = listOf(
         PermissionItem(
             title = "Usage Access",
-            description = "Lets GamblingMyTime see how long you've spent in each monitored app.",
+            description = "Lets Ante read Android's duration totals for only the apps you choose.",
             granted = usageAccess,
             buttonLabel = "Grant",
             onRequest = { context.startActivity(PermissionChecker.usageAccessSettingsIntent()) }
         ),
         PermissionItem(
             title = "Accessibility Service",
-            description = "The primary enforcement path: instantly slams a block screen over a " +
-                "monitored app the moment it's out of time or busted.",
+            description = "Shows the restriction surface when a monitored app reaches its limit. " +
+                "Ante does not read screen content.",
             granted = accessibility,
             buttonLabel = "Enable",
             onRequest = { context.startActivity(PermissionChecker.accessibilitySettingsIntent()) }
         ),
         PermissionItem(
             title = "Display over other apps",
-            description = "A fallback overlay path in case the accessibility service is ever unavailable.",
+            description = "Provides a visible repair or restriction surface when the accessibility path is unavailable.",
             granted = overlay,
             buttonLabel = "Grant",
             onRequest = { context.startActivity(PermissionChecker.overlayPermissionIntent(context)) }
@@ -123,12 +124,12 @@ fun OnboardingScreen(onAllGranted: () -> Unit, modifier: Modifier = Modifier) {
             }
         ),
         PermissionItem(
-            title = "Battery optimization exemption",
+            title = "Battery resilience (recommended)",
             description = "Keeps the tracking service alive so limits and blocking stay accurate " +
                 "even when the phone is idle.",
             granted = batteryExempt,
             buttonLabel = "Exempt",
-            onRequest = { context.startActivity(PermissionChecker.batteryOptimizationIntent(context)) }
+            onRequest = { context.startActivity(PermissionChecker.batteryOptimizationIntent()) }
         )
     )
 
@@ -141,15 +142,29 @@ fun OnboardingScreen(onAllGranted: () -> Unit, modifier: Modifier = Modifier) {
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
-                Text(text = "Set up GamblingMyTime", style = MaterialTheme.typography.headlineMedium)
+                AntePageHeader(
+                    title = "Protection setup",
+                    subtitle = "Every required item must be ready before Ante can report protection as active."
+                )
             }
             item {
                 Text(
-                    text = "All five need to be on before the casino can actually enforce your limits.",
+                    text = "Android opens a Settings screen for each special permission. You remain in control and can revoke any permission, but doing so disables protection.",
                     style = MaterialTheme.typography.bodyMedium
                 )
             }
             items(items, key = { it.title }) { item -> PermissionCard(item) }
+            if (allGranted) {
+                item {
+                    Button(
+                        onClick = {
+                            UsageTrackingService.start(context)
+                            onAllGranted()
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Start protected tracking") }
+                }
+            }
         }
     }
 }

@@ -2,38 +2,30 @@ package com.ayaan.gamblingmytime.data.settings
 
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
-import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.ayaan.gamblingmytime.ui.theme.AnteThemeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
 private val Context.dataStore by preferencesDataStore(name = "gamblingmytime_settings")
 
 /**
- * Holds simple app-wide gambling settings backed by Jetpack DataStore.
+ * Holds presentation-only preferences. Enforcement policy belongs in encrypted Room.
  */
 class SettingsStore(private val context: Context) {
 
     private object Keys {
-        val WINNINGS_CAP_MULTIPLIER = doublePreferencesKey("winnings_cap_multiplier")
         val SOUND_HAPTICS_ENABLED = booleanPreferencesKey("sound_haptics_enabled")
+        val THEME_MODE = stringPreferencesKey("theme_mode")
+        val REDUCED_MOTION = booleanPreferencesKey("reduced_motion")
     }
 
     companion object {
-        const val DEFAULT_WINNINGS_CAP_MULTIPLIER = 3.0
         const val DEFAULT_SOUND_HAPTICS_ENABLED = true
-    }
-
-    /** Max multiple of the daily limit a user may accumulate via winnings. */
-    val winningsCapMultiplier: Flow<Double> = context.dataStore.data.map { prefs ->
-        prefs[Keys.WINNINGS_CAP_MULTIPLIER] ?: DEFAULT_WINNINGS_CAP_MULTIPLIER
-    }
-
-    suspend fun setWinningsCapMultiplier(multiplier: Double) {
-        context.dataStore.edit { prefs ->
-            prefs[Keys.WINNINGS_CAP_MULTIPLIER] = multiplier
-        }
+        val DEFAULT_THEME_MODE = AnteThemeMode.CAPPUCCINO
+        const val DEFAULT_REDUCED_MOTION = false
     }
 
     /** Whether [com.ayaan.gamblingmytime.feedback.GameFeedback] haptics/tones fire. Default on. */
@@ -45,5 +37,23 @@ class SettingsStore(private val context: Context) {
         context.dataStore.edit { prefs ->
             prefs[Keys.SOUND_HAPTICS_ENABLED] = enabled
         }
+    }
+
+    val themeMode: Flow<AnteThemeMode> = context.dataStore.data.map { prefs ->
+        prefs[Keys.THEME_MODE]?.let { stored ->
+            AnteThemeMode.entries.firstOrNull { it.name == stored }
+        } ?: DEFAULT_THEME_MODE
+    }
+
+    suspend fun setThemeMode(mode: AnteThemeMode) {
+        context.dataStore.edit { it[Keys.THEME_MODE] = mode.name }
+    }
+
+    val reducedMotion: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[Keys.REDUCED_MOTION] ?: DEFAULT_REDUCED_MOTION
+    }
+
+    suspend fun setReducedMotion(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.REDUCED_MOTION] = enabled }
     }
 }

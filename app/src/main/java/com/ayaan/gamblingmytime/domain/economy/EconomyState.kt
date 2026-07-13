@@ -17,19 +17,28 @@ data class EconomyState(
     val usedMinutes: Int
         get() = (usedSeconds / 60).toInt()
 
-    /** dailyLimit + winnings - losses - used, floored at zero. This is the wagerable bankroll. */
+    /** Exact authoritative balance. Usage is never rounded down for blocking. */
+    val remainingSeconds: Long
+        get() = maxOf(0L, (dailyLimitMinutes + wonMinutes - lostMinutes) * 60L - usedSeconds)
+
+    /** Human-friendly whole-minute display, rounded up while partial time remains. */
     val remainingMinutes: Int
-        get() = maxOf(0, dailyLimitMinutes + wonMinutes - lostMinutes - usedMinutes)
+        get() = ((remainingSeconds + 59) / 60).toInt()
+
+    /** Whole minutes that can safely be placed at risk. */
+    val wagerableMinutes: Int
+        get() = (remainingSeconds / 60).toInt()
 
     /** True once the bankroll has hit zero, even if the persisted [busted] flag hasn't caught up yet. */
     val isBusted: Boolean
-        get() = busted || remainingMinutes <= 0
+        get() = busted || remainingSeconds <= 0
 
     /** Whether the user is currently allowed to place a casino wager against this app's bankroll. */
     val canWager: Boolean
-        get() = !isBusted
+        get() = !isBusted && wagerableMinutes > 0
 
     /** Fraction in [0, 1] of the daily limit consumed, for progress bars. */
     val usedFraction: Float
-        get() = if (dailyLimitMinutes <= 0) 1f else (usedMinutes.toFloat() / dailyLimitMinutes).coerceIn(0f, 1f)
+        get() = if (dailyLimitMinutes <= 0) 1f
+        else (usedSeconds.toFloat() / (dailyLimitMinutes * 60f)).coerceIn(0f, 1f)
 }

@@ -1,4 +1,16 @@
 <resources>
-    <string name="app_name">GamblingMyTime</string>
-    <string name="accessibility_service_description">Watches which app is in the foreground so GamblingMyTime can instantly show a blocking screen when a monitored app runs out of time or busts. It never reads on-screen content.</string>
+    <string name="app_name">Ante</string>
+    <string name="accessibility_service_label">Ante protection</string>
+    <string name="accessibility_service_description">Detects which selected app is in the foreground so Ante can apply a committed time boundary. It never reads on-screen content.</string>
+    <string name="protection_repair_title">Protection needs repair</string>
+    <string name="protection_repair_missing">Missing: %1$s. Restore protection in Ante before continuing.</string>
+    <string name="boundary_still_effective">Your committed boundary remains in effect.</string>
+    <string name="open_ante">Open Ante</string>
+    <string name="limit_reached">Limit reached</string>
+    <string name="allowance_period_unavailable">This app is unavailable until the next allowance period.</string>
+    <string name="wager_limit_message">A wager exhausted today’s available time. This commitment remains locked.</string>
+    <string name="usage_limit_message">Today’s available time has been used. This commitment remains locked.</string>
+    <string name="go_home">Go Home</string>
+    <string name="resets_in">Resets in %1$s</string>
+    <string name="low_time_remaining">%1$d min remain for %2$s</string>
 </resources>

@@ -14,17 +14,17 @@ import com.ayaan.gamblingmytime.ui.screens.CasinoLobbyScreen
 import com.ayaan.gamblingmytime.ui.screens.CoinFlipScreen
 import com.ayaan.gamblingmytime.ui.screens.DashboardScreen
 import com.ayaan.gamblingmytime.ui.screens.OnboardingScreen
-import com.ayaan.gamblingmytime.ui.screens.QuitterScreen
 import com.ayaan.gamblingmytime.ui.screens.RouletteScreen
 import com.ayaan.gamblingmytime.ui.screens.SettingsScreen
 import com.ayaan.gamblingmytime.ui.screens.StatsScreen
+import com.ayaan.gamblingmytime.ui.screens.ProtectionScreen
 import com.ayaan.gamblingmytime.ui.screens.WagerHistoryScreen
 
 sealed class Destination(val route: String, val label: String) {
     data object Onboarding : Destination("onboarding", "Setup")
-    data object Dashboard : Destination("dashboard", "Dashboard")
+    data object Dashboard : Destination("dashboard", "Today")
     data object AppPicker : Destination("app_picker", "Apps")
-    data object CasinoLobby : Destination("casino_lobby?pkg={pkg}", "Casino") {
+    data object CasinoLobby : Destination("casino_lobby?pkg={pkg}", "Wager") {
         const val BASE_ROUTE = "casino_lobby"
         const val ARG_PKG = "pkg"
         fun routeFor(packageName: String?): String =
@@ -34,7 +34,7 @@ sealed class Destination(val route: String, val label: String) {
     data object WagerHistory : Destination("wager_history", "History")
     data object Settings : Destination("settings", "Settings")
     data object Stats : Destination("stats", "Stats")
-    data object Quitter : Destination("quitter", "Quitter?")
+    data object Protection : Destination("protection", "Protection")
 
     data object Blackjack : Destination("blackjack/{pkg}", "Blackjack") {
         fun routeFor(packageName: String) = "blackjack/$packageName"
@@ -50,7 +50,9 @@ sealed class Destination(val route: String, val label: String) {
 val bottomBarDestinations = listOf(
     Destination.Dashboard,
     Destination.AppPicker,
-    Destination.CasinoLobby
+    Destination.CasinoLobby,
+    Destination.WagerHistory,
+    Destination.Protection
 )
 
 /** The route prefix used for bottom-nav "is this tab selected" matching (the lobby route carries an optional arg). */
@@ -60,7 +62,7 @@ fun destinationBaseRoute(destination: Destination): String = when (destination) 
 }
 
 @Composable
-fun GamblingMyTimeNavHost(
+fun AnteNavHost(
     navController: NavHostController = rememberNavController(),
     startDestination: String = Destination.Dashboard.route
 ) {
@@ -77,25 +79,21 @@ fun GamblingMyTimeNavHost(
         composable(Destination.Dashboard.route) {
             DashboardScreen(
                 onNavigateToApps = { navController.navigate(Destination.AppPicker.route) },
-                onNavigateToCasino = { navController.navigate(Destination.CasinoLobby.BASE_ROUTE) },
-                onNavigateToBlocked = { navController.navigate(Destination.Blocked.route) },
-                onNavigateToHistory = { navController.navigate(Destination.WagerHistory.route) },
-                onNavigateToStats = { navController.navigate(Destination.Stats.route) },
+                onNavigateToWager = { navController.navigate(Destination.CasinoLobby.BASE_ROUTE) },
                 onNavigateToSettings = { navController.navigate(Destination.Settings.route) }
             )
         }
         composable(Destination.Settings.route) {
             SettingsScreen(
                 onBack = { navController.popBackStack() },
-                onNavigateToStats = { navController.navigate(Destination.Stats.route) },
-                onNavigateToQuitter = { navController.navigate(Destination.Quitter.route) }
+                onNavigateToStats = { navController.navigate(Destination.Stats.route) }
             )
         }
         composable(Destination.Stats.route) {
             StatsScreen(onBack = { navController.popBackStack() })
         }
-        composable(Destination.Quitter.route) {
-            QuitterScreen(onBack = { navController.popBackStack() })
+        composable(Destination.Protection.route) {
+            ProtectionScreen(onRepair = { navController.navigate(Destination.Onboarding.route) })
         }
         composable(Destination.AppPicker.route) {
             AppPickerScreen()
@@ -162,7 +160,7 @@ fun GamblingMyTimeNavHost(
             )
         }
         composable(Destination.WagerHistory.route) {
-            WagerHistoryScreen(onBack = { navController.popBackStack() })
+            WagerHistoryScreen(onInsights = { navController.navigate(Destination.Stats.route) })
         }
         composable(Destination.Blocked.route) {
             BlockedScreen(onDismiss = { navController.popBackStack() })

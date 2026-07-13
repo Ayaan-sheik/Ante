@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.util.UUID
 
 class CoinFlipViewModel(
     private val repository: EconomyRepository,
@@ -36,16 +37,18 @@ class CoinFlipViewModel(
         private set
     var bustedOut: Boolean by mutableStateOf(false)
         private set
+    private var roundId: String? = null
 
     fun setWager(minutes: Int) {
         wagerMinutes = minutes
     }
 
     fun startFlip(pick: CoinSide) {
-        val max = economyState.value?.remainingMinutes ?: return
+        val max = economyState.value?.wagerableMinutes ?: return
         if (max <= 0) return
         val wager = wagerMinutes.coerceIn(1, max)
         tableLimitMessage = null
+        roundId = UUID.randomUUID().toString()
         tick()
         val state = engine.startFlip(wager, pick)
         flipState = state
@@ -71,13 +74,24 @@ class CoinFlipViewModel(
 
     fun newRound() {
         flipState = null
+        roundId = null
         tableLimitMessage = null
     }
 
     private fun settle(state: CoinFlipState) {
         val outcome = state.outcomeMinutes ?: return
         viewModelScope.launch {
-            val result = repository.applyWagerResult(packageName, GAME_NAME, state.initialWagerMinutes, outcome)
+            val result = runCatching { repository.applyWagerResult(
+                packageName,
+                GAME_NAME,
+                state.initialWagerMinutes,
+                outcome,
+                roundId = roundId ?: return@launch,
+                disclosedOdds = "Each flip is 50/50; a ride risks the accumulated pot"
+            ) }.getOrElse {
+                tableLimitMessage = "The wager could not be settled. Restore protection and try again."
+                return@launch
+            }
             tableLimitMessage = if (result.clamped) "Table limit reached — winnings capped." else null
             if (result.busted) {
                 bustedOut = true

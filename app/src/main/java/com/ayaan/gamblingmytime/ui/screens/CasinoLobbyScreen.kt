@@ -1,11 +1,9 @@
 package com.ayaan.gamblingmytime.ui.screens
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,7 +15,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -28,163 +25,141 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ayaan.gamblingmytime.di.AppContainer
 import com.ayaan.gamblingmytime.domain.economy.EconomyState
+import com.ayaan.gamblingmytime.ui.components.AnteCard
+import com.ayaan.gamblingmytime.ui.components.AnteEmptyState
+import com.ayaan.gamblingmytime.ui.components.AntePageHeader
+import com.ayaan.gamblingmytime.ui.components.AnteScreenPadding
+import com.ayaan.gamblingmytime.ui.components.AnteSectionSpacing
+import com.ayaan.gamblingmytime.ui.components.AnteStatusPill
+import com.ayaan.gamblingmytime.ui.components.formatRemainingTime
 
 @Composable
 fun CasinoLobbyScreen(
+    modifier: Modifier = Modifier,
     preselectedPackage: String? = null,
     onPlayBlackjack: (String) -> Unit = {},
     onPlayCoinFlip: (String) -> Unit = {},
-    onPlayRoulette: (String) -> Unit = {},
-    modifier: Modifier = Modifier
+    onPlayRoulette: (String) -> Unit = {}
 ) {
     val viewModel: CasinoLobbyViewModel = viewModel(
         factory = CasinoLobbyViewModel.Factory(AppContainer.economyRepository())
     )
-    val economyStates by viewModel.economyStates.collectAsState()
+    val states by viewModel.economyStates.collectAsState()
+    val policy by AppContainer.database().policyDao().observeGlobalPolicy().collectAsState(initial = null)
     var selectedPackage by remember { mutableStateOf(preselectedPackage) }
 
-    // Once states load, default the selection to the preselected app (if wagerable) or the first
-    // wagerable app — but don't fight the user if they've already tapped a different card.
-    LaunchedEffect(economyStates) {
-        if (selectedPackage == null || economyStates.none { it.packageName == selectedPackage }) {
-            selectedPackage = economyStates.firstOrNull { it.canWager }?.packageName
+    LaunchedEffect(states) {
+        if (selectedPackage == null || states.none { it.packageName == selectedPackage && it.canWager }) {
+            selectedPackage = states.firstOrNull { it.canWager }?.packageName
         }
     }
+    val selected = states.firstOrNull { it.packageName == selectedPackage }
 
-    val wagerableStates = economyStates.filter { it.canWager }
-    val selectedState = economyStates.firstOrNull { it.packageName == selectedPackage }
-
-    Scaffold(modifier = modifier) { padding: PaddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text(text = "Casino Lobby", style = MaterialTheme.typography.headlineMedium)
-            Text(
-                text = "Pick an app's bankroll, then pick your poison.",
-                style = MaterialTheme.typography.bodyMedium
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+            horizontal = AnteScreenPadding,
+            vertical = AnteSectionSpacing
+        ),
+        verticalArrangement = Arrangement.spacedBy(AnteSectionSpacing)
+    ) {
+        item {
+            AntePageHeader(
+                title = "Time wagers",
+                subtitle = "Optional, explicit risk. Every outcome changes today's allowance immediately."
             )
-
-            if (economyStates.isEmpty()) {
-                EmptyLobbyState("No apps monitored yet. Add one from the Apps tab first.")
-            } else if (wagerableStates.isEmpty()) {
-                EmptyLobbyState("Every monitored app is out of minutes. Come back tomorrow.")
-            } else {
-                LazyColumn(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    items(economyStates, key = { it.packageName }) { state ->
-                        AppSelectCard(
-                            state = state,
-                            selected = state.packageName == selectedPackage,
-                            onClick = { if (state.canWager) selectedPackage = state.packageName }
+        }
+        item {
+            Text(
+                "Today's total allowance is capped at ${(policy?.winningsCapMultiplier ?: 3.0).toInt()}× each base limit.",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (states.none { it.canWager }) {
+            item {
+                AnteEmptyState(
+                    title = if (states.isEmpty()) "No app selected" else "No wagerable time",
+                    body = if (states.isEmpty()) "Create an app commitment first."
+                    else "A full minute is required. Reached limits remain locked."
+                )
+            }
+        } else {
+            item { Text("Choose a commitment", style = MaterialTheme.typography.titleLarge) }
+            items(states, key = { it.packageName }) { state ->
+                CommitmentChoice(
+                    state = state,
+                    selected = state.packageName == selectedPackage,
+                    onClick = { selectedPackage = state.packageName }
+                )
+            }
+            if (selected?.canWager == true) {
+                item {
+                    AnteCard {
+                        Text("Choose a format", style = MaterialTheme.typography.titleLarge)
+                        Text(
+                            "Rules and odds are shown again before time is placed at risk.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        GameAction("Blackjack", "Single deck · blackjack pays 3:2") {
+                            onPlayBlackjack(selected.packageName)
+                        }
+                        GameAction("Coin flip", "50/50 · optional double-or-nothing ladder") {
+                            onPlayCoinFlip(selected.packageName)
+                        }
+                        GameAction("Roulette", "European single-zero · displayed fixed payouts") {
+                            onPlayRoulette(selected.packageName)
+                        }
                     }
                 }
-
-                if (selectedState != null && selectedState.canWager) {
-                    GamePickerRow(
-                        onPlayBlackjack = { onPlayBlackjack(selectedState.packageName) },
-                        onPlayCoinFlip = { onPlayCoinFlip(selectedState.packageName) },
-                        onPlayRoulette = { onPlayRoulette(selectedState.packageName) }
-                    )
-                }
             }
         }
     }
 }
 
 @Composable
-private fun EmptyLobbyState(message: String, modifier: Modifier = Modifier) {
-    Column(
-        modifier = modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(text = "🥱 Nothing to wager", style = MaterialTheme.typography.titleLarge)
-        Text(text = message, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 8.dp))
-    }
-}
-
-@Composable
-private fun AppSelectCard(
-    state: EconomyState,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val borderColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+private fun CommitmentChoice(state: EconomyState, selected: Boolean, onClick: () -> Unit) {
     Card(
-        modifier = modifier
-            .fillMaxWidth()
-            .border(if (selected) 2.dp else 1.dp, borderColor, RoundedCornerShape(12.dp))
-            .clickable(enabled = state.canWager, onClick = onClick),
-        colors = if (state.isBusted) {
-            CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-        } else {
-            CardDefaults.cardColors()
-        }
+        modifier = Modifier.fillMaxWidth().clickable(enabled = state.canWager, onClick = onClick),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        border = BorderStroke(
+            if (selected) 2.dp else 1.dp,
+            if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+        )
     ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(18.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(state.appName, style = MaterialTheme.typography.titleMedium)
                 Text(
-                    text = state.appName,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = if (state.isBusted) FontWeight.Normal else FontWeight.Bold
-                )
-                Text(
-                    text = if (state.isBusted) "BUSTED" else "${state.remainingMinutes} min",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = if (state.isBusted) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-                )
-            }
-            if (state.isBusted) {
-                Text(
-                    text = "You went bust. See you tomorrow.",
+                    "Up to ${state.wagerableMinutes} whole min may be wagered",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+            AnteStatusPill(
+                if (state.canWager) formatRemainingTime(state.remainingSeconds) else "Unavailable",
+                positive = state.canWager
+            )
         }
     }
 }
 
 @Composable
-private fun GamePickerRow(
-    onPlayBlackjack: () -> Unit,
-    onPlayCoinFlip: () -> Unit,
-    onPlayRoulette: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp))
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Text(text = "Pick your game", style = MaterialTheme.typography.titleMedium)
-        Button(onClick = onPlayBlackjack, modifier = Modifier.fillMaxWidth()) {
-            Text("🃏 Blackjack")
-        }
-        Button(onClick = onPlayCoinFlip, modifier = Modifier.fillMaxWidth()) {
-            Text("🪙 Coin Flip Ladder")
-        }
-        Button(onClick = onPlayRoulette, modifier = Modifier.fillMaxWidth()) {
-            Text("🎡 Roulette")
+private fun GameAction(title: String, detail: String, onClick: () -> Unit) {
+    Button(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Text(title, style = MaterialTheme.typography.labelLarge)
+            Text(detail, style = MaterialTheme.typography.labelSmall)
         }
     }
 }

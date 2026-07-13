@@ -4,6 +4,9 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.ayaan.gamblingmytime.di.AppContainer
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 /**
  * Restarts usage tracking (and re-arms the midnight reset alarm) after a device reboot, since
@@ -14,6 +17,10 @@ class BootCompletedReceiver : BroadcastReceiver() {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
         AppContainer.init(context.applicationContext)
         UsageTrackingService.start(context)
-        MidnightAlarmScheduler.scheduleNext(context)
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.Default).launch {
+            runCatching { MidnightAlarmScheduler.scheduleNext(context) }
+            pending.finish()
+        }
     }
 }

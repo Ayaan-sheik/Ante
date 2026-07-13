@@ -17,15 +17,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.ayaan.gamblingmytime.di.AppContainer
 import com.ayaan.gamblingmytime.feedback.GameFeedback
-import com.ayaan.gamblingmytime.notifications.Taunts
 import kotlinx.coroutines.flow.first
 
 /**
  * Full-screen "you went bust" interstitial shown by every game screen the moment a wager result
  * zeroes out an app's bankroll. No way to keep playing — the only action is back to Dashboard,
  * mirroring the hard-block enforcement overlay's tone. Also the single place that fires the bust
- * haptic/tone and the "you gambled away X" taunt notification, since every game routes through
- * here on bust.
+ * haptic/tone feedback, since every game routes through here on bust.
  */
 @Composable
 fun BustInterstitial(
@@ -38,7 +36,6 @@ fun BustInterstitial(
     LaunchedEffect(packageName) {
         val enabled = AppContainer.settingsStore().soundHapticsEnabled.first()
         GameFeedback.bust(context, enabled)
-        Taunts.postBust(context, packageName, appName)
     }
     Column(
         modifier = modifier
@@ -49,21 +46,21 @@ fun BustInterstitial(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
-            text = "🎰 YOU WENT BUST",
+            text = "Limit reached",
             style = MaterialTheme.typography.headlineMedium,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.error
         )
         Text(
-            text = "on $appName",
+            text = appName,
             style = MaterialTheme.typography.titleLarge
         )
         Text(
-            text = "The house always wins. See you tomorrow.",
+            text = "A wager used the remaining allowance. There is no instant reset; access returns in the next allowance period.",
             style = MaterialTheme.typography.bodyLarge
         )
         Button(onClick = onBackToDashboard) {
-            Text("Back to Dashboard")
+            Text("Return to Today")
         }
     }
 }

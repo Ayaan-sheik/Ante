@@ -5,7 +5,6 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import androidx.core.app.NotificationCompat
 import com.ayaan.gamblingmytime.MainActivity
 import com.ayaan.gamblingmytime.R
@@ -19,14 +18,13 @@ object TrackingNotifications {
     const val ENFORCEMENT_NAG_NOTIFICATION_ID = 1002
 
     fun ensureChannel(context: Context) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         val channel = NotificationChannel(
             CHANNEL_ID,
             "Screen-time tracking",
             NotificationManager.IMPORTANCE_MIN
         ).apply {
-            description = "Ongoing notification showing remaining wagerable screen time"
+            description = "Ongoing notification showing Ante protection and remaining time"
             setShowBadge(false)
         }
         manager.createNotificationChannel(channel)
@@ -54,7 +52,7 @@ object TrackingNotifications {
 
     fun tracking(context: Context, contentText: String) = NotificationCompat.Builder(context, CHANNEL_ID)
         .setSmallIcon(R.drawable.ic_launcher_foreground)
-        .setContentTitle("GamblingMyTime is watching")
+        .setContentTitle("Ante protection is active")
         .setContentText(contentText)
         .setOngoing(true)
         .setOnlyAlertOnce(true)
@@ -65,7 +63,7 @@ object TrackingNotifications {
     fun permissionMissing(context: Context) = NotificationCompat.Builder(context, CHANNEL_ID)
         .setSmallIcon(R.drawable.ic_launcher_foreground)
         .setContentTitle("Usage Access needed")
-        .setContentText("Tap to grant Usage Access so GamblingMyTime can track your limits.")
+        .setContentText("Open Ante to restore Usage Access and your committed limits.")
         .setOngoing(true)
         .setOnlyAlertOnce(true)
         .setPriority(NotificationCompat.PRIORITY_DEFAULT)
@@ -80,11 +78,11 @@ object TrackingNotifications {
     fun enforcementDisabled(context: Context, missing: List<String>) =
         NotificationCompat.Builder(context, ALERT_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle("Enforcement is disabled!")
-            .setContentText("Missing: ${missing.joinToString(", ")}. Your limits aren't being enforced — tap to fix.")
+            .setContentTitle("Protection needs repair")
+            .setContentText("Missing: ${missing.joinToString(", ")}. Ante cannot report protection as active.")
             .setStyle(
                 NotificationCompat.BigTextStyle().bigText(
-                    "Missing: ${missing.joinToString(", ")}. Your screen-time limits aren't being enforced right now — tap to fix."
+                    "Missing: ${missing.joinToString(", ")}. Ante cannot confirm enforcement right now. Open the permission checklist to repair protection."
                 )
             )
             .setOnlyAlertOnce(true)

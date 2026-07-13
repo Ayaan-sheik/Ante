@@ -14,6 +14,9 @@ interface DailyLedgerDao {
     @Query("SELECT * FROM daily_ledger WHERE packageName = :packageName AND epochDay = :epochDay LIMIT 1")
     suspend fun getForDay(packageName: String, epochDay: Long): DailyLedger?
 
+    @Query("SELECT * FROM daily_ledger WHERE epochDay = :epochDay")
+    suspend fun getAllForDay(epochDay: Long): List<DailyLedger>
+
     @Query("SELECT * FROM daily_ledger WHERE packageName = :packageName AND epochDay = :epochDay LIMIT 1")
     fun observeForDay(packageName: String, epochDay: Long): Flow<DailyLedger?>
 
